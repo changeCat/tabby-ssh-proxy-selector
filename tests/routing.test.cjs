@@ -77,6 +77,46 @@ test('settings keep the group preset through save and inherit it for newly added
     assert.equal(listeners.size, 0)
 })
 
+test('settings nest SSH groups by parent ID and retain nested collapse state on refresh', () => {
+    const Settings = loadSettings()
+    const groups = [
+        { id: 'east', name: '华东', parentGroupId: 'company' },
+        { id: 'prod', name: '生产', parentGroupId: 'east' },
+        { id: 'other-prod', name: '生产', parentGroupId: 'other' },
+        { id: 'other', name: '个人' }, { id: 'company', name: '公司' },
+        { id: 'empty', name: '无 SSH 连接' },
+    ]
+    const profiles = [
+        { ...profile, id: 'a', group: 'prod' }, { ...profile, id: 'b', group: 'east' },
+        { ...profile, id: 'c', group: 'other-prod' }, { ...profile, id: 'd', group: null },
+        { id: 'local', type: 'local', group: 'empty' },
+    ]
+    let refresh
+    const settings = new Settings({
+        store: { groups, profiles },
+        changed$: { subscribe (fn) { refresh = fn; return { unsubscribe () {} } } },
+    }, {}, {})
+    assert.equal(settings.count, 4)
+    assert.deepEqual(settings.groups.map(node => node.name), ['公司', '个人', '未分组'])
+    const [company, other, ungrouped] = settings.groups
+    const [east] = company.children
+    assert.equal(east.name, '华东')
+    assert.deepEqual(company.profiles, [])
+    assert.deepEqual(east.profiles, [profiles[1]])
+    assert.deepEqual(east.children.map(node => node.name), ['生产'])
+    assert.equal(east.children[0].key, 'group:prod')
+    assert.deepEqual(east.children[0].profiles, [profiles[0]])
+    assert.deepEqual(other.children[0].profiles, [profiles[2]])
+    assert.deepEqual(ungrouped.profiles, [profiles[3]])
+
+    east.collapsed = true
+    groups[0].parentGroupId = 'other'
+    refresh()
+    const moved = settings.groups.find(node => node.key === 'group:other').children
+    assert.equal(moved.find(node => node.key === 'group:east').collapsed, true)
+    assert.ok(!settings.groups.some(node => node.key === 'group:company'))
+})
+
 test('optional proxy credentials survive blank password edits and require a complete pair', async () => {
     const Settings = loadSettings()
     const config = { store: { proxyManager: {} }, changed$: { subscribe: () => ({ unsubscribe () {} }) }, save: async () => {} }

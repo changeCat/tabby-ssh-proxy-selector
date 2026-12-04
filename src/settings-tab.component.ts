@@ -2,11 +2,20 @@ import { Component, Inject } from '@angular/core'
 import { ConfigService, ProfilesService } from 'tabby-core'
 import { randomUUID } from 'crypto'
 import { SSHProxyService } from './ssh-proxy.service'
-import { configuredChoice, destination, groupKey, groupLabel, pathLabel, readRouting, resolveRoute, sessionProfile, validateEndpoint } from './routing'
+import { configuredChoice, destination, groupKey, pathLabel, readRouting, resolveRoute, sessionProfile, validateEndpoint } from './routing'
 import { testConnection } from './connection-test'
 import { storePassword } from './proxy-credentials'
 import { Preset, RoutingConfig, usesAuthentication } from './types'
 import { styles, template } from './settings-view'
+
+interface ProfileGroupNode {
+    key: string
+    name: string
+    children: ProfileGroupNode[]
+    profiles: any[]
+    collapsed: boolean
+    panelId: string
+}
 
 @Component({ selector: 'proxy-manager-settings', standalone: false, template, styles: [styles] })
 export class ProxyManagerSettingsComponent {
@@ -15,7 +24,8 @@ export class ProxyManagerSettingsComponent {
     readonly endpointLabel = destination
     readonly usesAuthentication = usesAuthentication
     passwordEdits: Record<string, string> = Object.create(null)
-    groups: Array<{ key: string, name: string, profiles: any[], collapsed: boolean }> = []
+    groups: ProfileGroupNode[] = []
+    private groupNodes = new Map<string, ProfileGroupNode>()
     count = 0
     dirty = false
     saving = false
@@ -53,16 +63,40 @@ export class ProxyManagerSettingsComponent {
 
     private refreshGroups (): void {
         const store = this.config.store
-        const collapsed = new Set(this.groups.filter(g => g.collapsed).map(g => g.key))
         const ssh = (store.profiles || []).filter(p => p.type === 'ssh' && p.id)
         this.count = ssh.length
-        const grouped = new Map<string, any[]>()
-        for (const profile of ssh) {
-            const key = groupKey(profile)
-            if (!grouped.has(key)) { grouped.set(key, []) }
-            grouped.get(key)!.push(profile)
+        const definitions = new Map<string, { name: string, parentGroupId?: string }>()
+        const groups = Array.isArray(store.groups) ? store.groups : []
+        const profileGroups = Array.isArray(store.profileGroups) ? store.profileGroups : []
+        for (const group of [...profileGroups, ...groups]) {
+            definitions.set('group:' + group.id, group)
         }
-        this.groups = Array.from(grouped, ([key, profiles]) => ({ key, name: groupLabel(key, store), profiles, collapsed: collapsed.has(key) }))
+        const nodes = new Map<string, ProfileGroupNode>()
+        const roots: ProfileGroupNode[] = []
+        for (const profile of ssh) {
+            const leaf = groupKey(profile)
+            let key = leaf
+            const branch = new Map<string, ProfileGroupNode>()
+            while (!nodes.has(key) && !branch.has(key)) {
+                const group = definitions.get(key)
+                branch.set(key, {
+                    key, name: group?.name || (key === 'ungrouped' ? '未分组' : key.slice(6)),
+                    profiles: [], children: [], collapsed: this.groupNodes.get(key)?.collapsed ?? false,
+                    panelId: 'ssh-proxy-group-' + encodeURIComponent(key),
+                })
+                if (!group?.parentGroupId || !definitions.has('group:' + group.parentGroupId)) { break }
+                key = 'group:' + group.parentGroupId
+            }
+            let siblings = nodes.get(key)?.children ?? roots
+            for (const node of Array.from(branch.values()).reverse()) {
+                siblings.push(node)
+                nodes.set(node.key, node)
+                siblings = node.children
+            }
+            nodes.get(leaf)!.profiles.push(profile)
+        }
+        this.groupNodes = nodes
+        this.groups = roots
         if (this.active) {
             this.active = ssh.find(p => p.id === this.active.id)
             this.fullProfile = this.active ? this.profiles.getConfigProxyForProfile(this.active) : null

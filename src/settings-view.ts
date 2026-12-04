@@ -54,21 +54,26 @@ export const template: string = `
       <div class="section-title"><h3 id="route-list-title">连接线路</h3><span class="muted">{{ count }} 个 SSH 配置</span></div>
       <p *ngIf="count" class="route-help muted">「按 SSH 配置连接」使用每台机器在 Tabby 中设置的连接方式，例如直连、代理或跳板。</p>
       <div *ngIf="count" proxyRouteScroll class="route-list" role="region" aria-labelledby="route-list-title" tabindex="0">
-        <div *ngFor="let group of groups; let i = index; trackBy: groupId" class="group">
+        <ng-container *ngTemplateOutlet="groupList; context: { $implicit: groups }"></ng-container>
+        <ng-template #groupList let-items>
+        <div *ngFor="let group of items; trackBy: groupId" class="group">
           <div class="group-head">
             <button type="button" class="group-toggle" (click)="group.collapsed = !group.collapsed"
-              [attr.aria-expanded]="!group.collapsed" [attr.aria-controls]="'ssh-proxy-group-' + i" [title]="group.name">
+              [attr.aria-expanded]="!group.collapsed" [attr.aria-controls]="group.panelId" [title]="group.name">
               <span class="chevron" aria-hidden="true">{{ group.collapsed ? '▸' : '▾' }}</span>
               <i class="fas" [class.fa-folder]="group.collapsed" [class.fa-folder-open]="!group.collapsed" aria-hidden="true"></i>
               <strong>{{ group.name }}</strong>
             </button>
-            <label>分组代理
+            <label *ngIf="group.profiles.length" title="应用于直接归在此分组并勾选「跟随分组」的连接">分组代理
               <select class="form-control" #groupRoute (change)="setRule(draft.groups, group.key, groupRoute.value)">
                 ${routeOptions("draft.groups[group.key] || 'native'")}
               </select>
             </label>
           </div>
-          <div class="group-children" [id]="'ssh-proxy-group-' + i" [hidden]="group.collapsed">
+          <div class="group-children" [id]="group.panelId" [hidden]="group.collapsed">
+            <ng-container *ngIf="group.children.length">
+              <ng-container *ngTemplateOutlet="groupList; context: { $implicit: group.children }"></ng-container>
+            </ng-container>
             <div class="profile" *ngFor="let p of group.profiles" [class.expanded]="active === p">
               <div class="profile-row">
                 <button class="profile-name" (click)="inspect(p)" [attr.aria-expanded]="active === p" [title]="p.name + (p.options?.host ? ' · ' + p.options.host : '')">
@@ -108,6 +113,7 @@ export const template: string = `
             </div>
           </div>
         </div>
+        </ng-template>
       </div>
       <p *ngIf="!count" class="muted">在 Tabby 添加 SSH 配置后，即可在此指定线路。</p>
     </section>
