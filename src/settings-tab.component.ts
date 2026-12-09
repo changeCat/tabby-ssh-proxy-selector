@@ -95,6 +95,17 @@ export class ProxyManagerSettingsComponent {
             }
             nodes.get(leaf)!.profiles.push(profile)
         }
+        // Match Profiles & Connections even when profiles arrive in a different order after sync.
+        const groupOrder = new Map(Array.from(definitions.keys(), (key, index) => [key, index] as const))
+        const priority = (key: string): number => key === 'ungrouped' ? 0 : key === 'group:built-in' ? 2 : 1
+        const compareGroups = (a: ProfileGroupNode, b: ProfileGroupNode): number =>
+            priority(a.key) - priority(b.key) || a.name.localeCompare(b.name) ||
+            (groupOrder.get(a.key) ?? definitions.size) - (groupOrder.get(b.key) ?? definitions.size)
+        roots.sort(compareGroups)
+        for (const node of nodes.values()) {
+            node.children.sort(compareGroups)
+            node.profiles.sort((a, b) => String(a.name).localeCompare(String(b.name)))
+        }
         this.groupNodes = nodes
         this.groups = roots
         if (this.active) {

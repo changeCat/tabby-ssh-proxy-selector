@@ -97,8 +97,10 @@ test('settings nest SSH groups by parent ID and retain nested collapse state on 
         changed$: { subscribe (fn) { refresh = fn; return { unsubscribe () {} } } },
     }, {}, {})
     assert.equal(settings.count, 4)
-    assert.deepEqual(settings.groups.map(node => node.name), ['公司', '个人', '未分组'])
-    const [company, other, ungrouped] = settings.groups
+    assert.deepEqual(settings.groups.map(node => node.name), ['未分组', ...['公司', '个人'].sort((a, b) => a.localeCompare(b))])
+    const [ungrouped] = settings.groups
+    const company = settings.groups.find(node => node.key === 'group:company')
+    const other = settings.groups.find(node => node.key === 'group:other')
     const [east] = company.children
     assert.equal(east.name, '华东')
     assert.deepEqual(company.profiles, [])
@@ -115,6 +117,25 @@ test('settings nest SSH groups by parent ID and retain nested collapse state on 
     const moved = settings.groups.find(node => node.key === 'group:other').children
     assert.equal(moved.find(node => node.key === 'group:east').collapsed, true)
     assert.ok(!settings.groups.some(node => node.key === 'group:company'))
+})
+
+test('sync reordering profiles preserves native group, subgroup and connection display order', () => {
+    const groups = [{ id: 'root', name: 'Team' }, { id: 'z', name: 'Zulu', parentGroupId: 'root' },
+        { id: 'a', name: 'Alpha', parentGroupId: 'root' }]
+    const profiles = [{ ...profile, id: 'z2', name: 'ZZ', group: 'z' }, { ...profile, id: 'a1', name: 'A', group: 'a' },
+        { ...profile, id: 'z1', name: 'AA', group: 'z' }, { ...profile, id: 'none', group: null }]
+    let refresh
+    const settings = new (loadSettings())({ store: { groups, profiles },
+        changed$: { subscribe (fn) { refresh = fn; return { unsubscribe () {} } } } }, {}, {})
+    function verify() {
+        assert.deepEqual(settings.groups.map(g => g.key), ['ungrouped', 'group:root'])
+        assert.deepEqual(settings.groups[1].children.map(g => g.key), ['group:a', 'group:z'])
+        assert.deepEqual(settings.groups[1].children[1].profiles.map(p => p.id), ['z1', 'z2'])
+    }
+    verify()
+    profiles.reverse()
+    refresh()
+    verify()
 })
 
 test('optional proxy credentials survive blank password edits and require a complete pair', async () => {

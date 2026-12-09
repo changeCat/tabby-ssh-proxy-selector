@@ -71,9 +71,6 @@ export const template: string = `
             </label>
           </div>
           <div class="group-children" [id]="group.panelId" [hidden]="group.collapsed">
-            <ng-container *ngIf="group.children.length">
-              <ng-container *ngTemplateOutlet="groupList; context: { $implicit: group.children }"></ng-container>
-            </ng-container>
             <div class="profile" *ngFor="let p of group.profiles" [class.expanded]="active === p">
               <div class="profile-row">
                 <button class="profile-name" (click)="inspect(p)" [attr.aria-expanded]="active === p" [title]="p.name + (p.options?.host ? ' · ' + p.options.host : '')">
@@ -111,6 +108,9 @@ export const template: string = `
                 <p *ngIf="actionError" class="error" role="alert">{{ actionError }}</p>
               </div>
             </div>
+            <ng-container *ngIf="group.children.length">
+              <ng-container *ngTemplateOutlet="groupList; context: { $implicit: group.children }"></ng-container>
+            </ng-container>
           </div>
         </div>
         </ng-template>
