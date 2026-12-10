@@ -1,6 +1,6 @@
 {
   "name": "tabby-ssh-proxy-selector",
-  "version": "0.1.0",
+  "version": "0.0.3",
   "description": "Tabby plugin: use internal proxy socket for selected SSH profiles",
   "module": "dist/index.js",
   "main": "dist/index.js",
@@ -10,6 +10,7 @@
     "dist"
   ],
   "scripts": {
+    "prebuild": "node scripts/release-version.cjs --stamp",
     "build": "tsc -p tsconfig.json",
     "test": "node --test tests/proxy-socket.test.cjs tests/routing.test.cjs tests/route-scroll.test.cjs tests/release-version.test.cjs",
     "prepack": "npm run build",
