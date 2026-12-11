@@ -181,7 +181,8 @@ test('nested SSH routes use the nearest group rule, including explicit native an
 test('saving a top-level rule reaches nested SSH profiles and tracks newly added or moved groups', async () => {
     const store = { proxyManager: {}, groups: [{ id: 'oci', name: 'OCI' }, { id: 'other', name: 'Other' },
         { id: 'lon', name: 'LON', parentGroupId: 'oci' }, { id: 'prod', name: 'Production', parentGroupId: 'lon' }],
-        profiles: [{ ...profile, group: 'prod' }, { ...profile, id: 'outside', group: 'other' }] }
+        profiles: [{ ...profile, group: 'prod' }, { ...profile, id: 'outside', group: 'other' },
+            { ...profile, id: 'exception', group: 'prod' }, { ...profile, id: 'middle', group: 'lon' }] }
     let refresh
     const config = { store, changed$: { subscribe (fn) { refresh = fn; return { unsubscribe () {} } } },
         save: async () => refresh() }
@@ -194,15 +195,22 @@ test('saving a top-level rule reaches nested SSH profiles and tracks newly added
     settings.draft.groups['group:lon'] = 'native'
     settings.draft.groups['group:other'] = 'native'
     settings.draft.profiles.exception = 'direct'
+    settings.draft.profiles.middle = 'native'
+    settings.draft.profiles.outside = 'native'
     settings.setGroupRule(root.key, 'default')
     assert.equal(settings.previewSource, '分组 · OCI')
     assert.equal(settings.parentRouteLabel('group:lon'), '默认代理')
     assert.equal(settings.connectionChoice('host', 'group:prod'), 'default')
+    assert.equal(settings.connectionChoice('exception', 'group:prod'), 'default')
+    assert.equal(settings.connectionChoice('middle', 'group:lon'), 'default')
     await settings.save()
     assert.equal(store.profiles[0].options.socksProxyHost, '127.0.0.1')
     assert.equal(store.profiles[1].options.socksProxyHost, undefined)
     assert.deepEqual({ ...store.proxyManager.routing.groups }, { 'group:other': 'native', 'group:oci': 'default' })
-    assert.equal(settings.connectionChoice('exception', 'group:prod'), 'direct')
+    assert.deepEqual({ ...store.proxyManager.routing.profiles }, { outside: 'native' })
+    for (const p of store.profiles.filter(p => p.id !== 'outside')) {
+        assert.equal(p.options.socksProxyHost, '127.0.0.1')
+    }
 
     settings.setGroupRule('group:lon', 'direct')
     assert.equal(settings.previewSource, '分组 · LON')
@@ -215,7 +223,7 @@ test('saving a top-level rule reaches nested SSH profiles and tracks newly added
     refresh()
     assert.equal(settings.connectionChoice('new', 'group:sin'), 'default')
     assert.equal(settings.connectionChoice('host', 'group:prod'), 'native')
-    assert.equal(resolveRoute(store.proxyManager.routing, store.profiles[2], store).source, '分组 · OCI')
+    assert.equal(resolveRoute(store.proxyManager.routing, store.profiles.at(-1), store).source, '分组 · OCI')
 })
 
 test('sync reordering profiles preserves native group, subgroup and connection display order', () => {

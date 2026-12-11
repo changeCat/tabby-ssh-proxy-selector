@@ -62,7 +62,7 @@ export const template: string = `
 
     <section class="panel rules">
       <div class="section-title"><h3 id="route-list-title">连接线路</h3><span class="muted">{{ count }} 个 SSH 配置</span></div>
-      <p *ngIf="count" class="route-help muted">更改分组代理会将所有子分组设为跟随上级，单机例外单独生效。「按 SSH 配置连接」使用主机保存的方式，包括自定义代理、跳板和代理命令。</p>
+      <p *ngIf="count" class="route-help muted">更改分组代理后，所有子分组和组内主机都会改为跟随，包括手动设为直连的主机。点击「保存更改」生效。「按 SSH 配置连接」使用主机保存的方式，包括自定义代理、跳板和代理命令。</p>
       <div *ngIf="count" proxyRouteScroll class="route-list" role="region" aria-labelledby="route-list-title" tabindex="0">
         <ng-container *ngTemplateOutlet="groupList; context: { $implicit: groups }"></ng-container>
         <ng-template #groupList let-items>

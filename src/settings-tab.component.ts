@@ -160,15 +160,18 @@ export class ProxyManagerSettingsComponent {
     }
 
     setGroupRule (key: string, choice: string): void {
-        // Clear descendant group overrides, including rules for currently empty groups.
-        for (const child of Object.keys(this.draft.groups)) {
-            if (child === key) { continue }
-            for (const ancestor of groupAncestry(child, this.definitions)) {
+        const subtree = new Set([key])
+        for (const group of this.definitions.keys()) {
+            for (const ancestor of groupAncestry(group, this.definitions)) {
                 if (ancestor === key) {
-                    delete this.draft.groups[child]
+                    subtree.add(group)
                     break
                 }
             }
+        }
+        for (const group of subtree) { delete this.draft.groups[group] }
+        for (const profile of this.config.store.profiles || []) {
+            if (profile.type === 'ssh' && subtree.has(groupKey(profile))) { delete this.draft.profiles[profile.id] }
         }
         this.setRule(this.draft.groups, key, choice)
     }
