@@ -1,6 +1,6 @@
 {
   "name": "tabby-ssh-proxy-selector",
-  "version": "0.0.11",
+  "version": "0.0.12",
   "description": "Tabby plugin: use internal proxy socket for selected SSH profiles",
   "module": "dist/index.js",
   "main": "dist/index.js",

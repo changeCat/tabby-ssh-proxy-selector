@@ -1,12 +1,9 @@
 const { version } = require('../package.json')
 
-function routeOptions (choice: string): string {
-    return `
-    <option value="direct" [selected]="(${choice}) === 'direct'">不使用代理</option>
-    <option value="native" [selected]="(${choice}) === 'native'">按 SSH 配置连接</option>
-    <option *ngFor="let preset of draft.presets; trackBy: presetId" [value]="preset.id"
-      [selected]="(${choice}) === preset.id">{{ preset.name }}</option>`
-}
+const routeOptions = `
+    <option value="direct">不使用代理</option>
+    <option value="native">按 SSH 配置连接</option>
+    <option *ngFor="let preset of draft.presets; trackBy: presetId" [value]="preset.id">{{ preset.name }}</option>`
 
 export const template: string = `
 <main class="manager">
@@ -65,7 +62,7 @@ export const template: string = `
 
     <section class="panel rules">
       <div class="section-title"><h3 id="route-list-title">连接线路</h3><span class="muted">{{ count }} 个 SSH 配置</span></div>
-      <p *ngIf="count" class="route-help muted">保存代理预设会同步主机「通用 → 连接」的协议、地址和端口。在主机里更改连接方式并保存，会为该主机设置单机线路。「按 SSH 配置连接」使用主机当前保存的方式。</p>
+      <p *ngIf="count" class="route-help muted">更改分组代理会将所有子分组设为跟随上级，单机例外单独生效。「按 SSH 配置连接」使用主机保存的方式，包括自定义代理、跳板和代理命令。</p>
       <div *ngIf="count" proxyRouteScroll class="route-list" role="region" aria-labelledby="route-list-title" tabindex="0">
         <ng-container *ngTemplateOutlet="groupList; context: { $implicit: groups }"></ng-container>
         <ng-template #groupList let-items>
@@ -77,9 +74,12 @@ export const template: string = `
               <i class="fas" [class.fa-folder]="group.collapsed" [class.fa-folder-open]="!group.collapsed" aria-hidden="true"></i>
               <strong>{{ group.name }}</strong>
             </button>
-            <label *ngIf="group.profiles.length" title="应用于直接归在此分组并勾选「跟随分组」的连接">分组代理
-              <select class="form-control" #groupRoute (change)="setRule(draft.groups, group.key, groupRoute.value)">
-                ${routeOptions("draft.groups[group.key] || 'native'")}
+            <label>分组代理
+              <select class="form-control" [attr.aria-label]="group.name + ' 的分组代理'"
+                [ngModel]="draft.groups[group.key] || (group.parentKey ? '' : 'native')"
+                (ngModelChange)="setGroupRule(group.key, $event)">
+                <option *ngIf="group.parentKey" value="">跟随上级 · {{ parentRouteLabel(group.parentKey) }}</option>
+                ${routeOptions}
               </select>
             </label>
           </div>
@@ -94,8 +94,9 @@ export const template: string = `
                   <label class="follow"><input type="checkbox" #followGroup [checked]="!draft.profiles[p.id]"
                     (change)="setRule(draft.profiles, p.id, followGroup.checked ? '' : connectionChoice(p.id, group.key))">跟随分组</label>
                   <span class="profile-route" [title]="draft.profiles[p.id] ? '选择此连接的线路' : '跟随分组，取消勾选后可修改'">
-                    <select class="form-control" #profileRoute [attr.aria-label]="p.name + ' 的线路'" [disabled]="!draft.profiles[p.id]" (change)="setRule(draft.profiles, p.id, profileRoute.value)">
-                      ${routeOptions('connectionChoice(p.id, group.key)')}
+                    <select class="form-control" [attr.aria-label]="p.name + ' 的线路'" [disabled]="!draft.profiles[p.id]"
+                      [ngModel]="connectionChoice(p.id, group.key)" (ngModelChange)="setRule(draft.profiles, p.id, $event)">
+                      ${routeOptions}
                     </select>
                     <i class="fas" [class.fa-lock]="!draft.profiles[p.id]" [class.fa-chevron-down]="draft.profiles[p.id]" aria-hidden="true"></i>
                   </span>
@@ -108,10 +109,10 @@ export const template: string = `
                 </div>
                 <div class="tools">
                   <label>临时线路
-                    <select class="form-control" #temporaryRoute (change)="useTemporary(temporaryRoute.value)"
+                    <select class="form-control" [ngModel]="temporary" (ngModelChange)="useTemporary($event)"
                       title="供右侧测试和连接使用，已保存的线路保持不变">
-                      <option value="" [selected]="!temporary">使用当前配置</option>
-                      ${routeOptions('temporary')}
+                      <option value="">使用当前配置</option>
+                      ${routeOptions}
                     </select>
                   </label>
                   <button class="action" [disabled]="testing" (click)="test()">{{ testing ? '测试中…' : '测试连接' }}</button>

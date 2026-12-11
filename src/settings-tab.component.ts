@@ -2,7 +2,10 @@ import { Component, Inject } from '@angular/core'
 import { ConfigService, ProfilesService } from 'tabby-core'
 import { randomUUID } from 'crypto'
 import { SSHProxyService } from './ssh-proxy.service'
-import { configuredChoice, destination, groupKey, pathLabel, readRouting, resolveRoute, sessionProfile, syncProfileConnections, validateEndpoint } from './routing'
+import {
+    destination, groupAncestry, groupChoice, groupDefinitions, GroupDefinitions, groupKey,
+    pathLabel, readRouting, resolveRoute, sessionProfile, syncProfileConnections, validateEndpoint,
+} from './routing'
 import { testConnection } from './connection-test'
 import { storePassword } from './proxy-credentials'
 import { Preset, RoutingConfig, usesAuthentication } from './types'
@@ -11,6 +14,7 @@ import { PluginUpdateService } from './plugin-update.service'
 
 interface ProfileGroupNode {
     key: string
+    parentKey?: string
     name: string
     children: ProfileGroupNode[]
     profiles: any[]
@@ -27,6 +31,7 @@ export class ProxyManagerSettingsComponent {
     passwordEdits: Record<string, string> = Object.create(null)
     groups: ProfileGroupNode[] = []
     private groupNodes = new Map<string, ProfileGroupNode>()
+    private definitions: GroupDefinitions
     count = 0
     dirty = false
     saving = false
@@ -79,33 +84,30 @@ export class ProxyManagerSettingsComponent {
         const store = this.config.store
         const ssh = (store.profiles || []).filter(p => p.type === 'ssh' && p.id)
         this.count = ssh.length
-        const definitions = new Map<string, { name: string, parentGroupId?: string }>()
-        const groups = Array.isArray(store.groups) ? store.groups : []
-        const profileGroups = Array.isArray(store.profileGroups) ? store.profileGroups : []
-        for (const group of [...profileGroups, ...groups]) {
-            definitions.set('group:' + group.id, group)
-        }
+        const definitions = groupDefinitions(store)
+        this.definitions = definitions
         const nodes = new Map<string, ProfileGroupNode>()
         const roots: ProfileGroupNode[] = []
         for (const profile of ssh) {
             const leaf = groupKey(profile)
-            let key = leaf
-            const branch = new Map<string, ProfileGroupNode>()
-            while (!nodes.has(key) && !branch.has(key)) {
+            const branch: ProfileGroupNode[] = []
+            let parent: ProfileGroupNode | undefined
+            for (const key of groupAncestry(leaf, definitions)) {
+                parent = nodes.get(key)
+                if (parent) { break }
                 const group = definitions.get(key)
-                branch.set(key, {
+                branch.push({
                     key, name: group?.name || (key === 'ungrouped' ? '未分组' : key.slice(6)),
                     profiles: [], children: [], collapsed: this.groupNodes.get(key)?.collapsed ?? false,
                     panelId: 'ssh-proxy-group-' + encodeURIComponent(key),
                 })
-                if (!group?.parentGroupId || !definitions.has('group:' + group.parentGroupId)) { break }
-                key = 'group:' + group.parentGroupId
             }
-            let siblings = nodes.get(key)?.children ?? roots
-            for (const node of Array.from(branch.values()).reverse()) {
+            for (const node of branch.reverse()) {
+                node.parentKey = parent?.key
+                const siblings = parent?.children ?? roots
                 siblings.push(node)
                 nodes.set(node.key, node)
-                siblings = node.children
+                parent = node
             }
             nodes.get(leaf)!.profiles.push(profile)
         }
@@ -130,7 +132,14 @@ export class ProxyManagerSettingsComponent {
     }
 
     connectionChoice (profileId: string, group: string): string {
-        return configuredChoice(this.draft, profileId, group)
+        return this.draft.profiles[profileId] || groupChoice(this.draft, group, this.definitions)
+    }
+
+    parentRouteLabel (parent: string): string {
+        const choice = groupChoice(this.draft, parent, this.definitions)
+        if (choice === 'direct') { return '不使用代理' }
+        if (choice === 'native') { return '按 SSH 配置连接' }
+        return this.draft.presets.find(p => p.id === choice)?.name || '预设缺失'
     }
 
     useTemporary (choice: string): void {
@@ -148,6 +157,20 @@ export class ProxyManagerSettingsComponent {
         if (choice) { rules[key] = choice }
         else { delete rules[key] }
         this.changed()
+    }
+
+    setGroupRule (key: string, choice: string): void {
+        // Clear descendant group overrides, including rules for currently empty groups.
+        for (const child of Object.keys(this.draft.groups)) {
+            if (child === key) { continue }
+            for (const ancestor of groupAncestry(child, this.definitions)) {
+                if (ancestor === key) {
+                    delete this.draft.groups[child]
+                    break
+                }
+            }
+        }
+        this.setRule(this.draft.groups, key, choice)
     }
 
     addPreset (): void {

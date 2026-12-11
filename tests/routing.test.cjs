@@ -151,6 +151,73 @@ test('settings nest SSH groups by parent ID and retain nested collapse state on 
     assert.ok(!settings.groups.some(node => node.key === 'group:company'))
 })
 
+test('nested SSH routes use the nearest group rule, including explicit native and direct choices', () => {
+    const store = { profileGroups: [{ id: 'root', name: 'OCI' }], groups: [
+        { id: 'lon', name: 'LON', parentGroupId: 'root' },
+        { id: 'prod', name: '生产', parentGroupId: 'lon' },
+        { id: 'orphan', parentGroupId: 'missing' },
+        { id: 'a', parentGroupId: 'b' }, { id: 'b', parentGroupId: 'a' },
+    ] }
+    const routing = readRouting()
+    const host = { ...profile, group: 'prod' }
+    const route = (p = host) => resolveRoute(routing, p, store)
+    routing.groups['group:root'] = 'default'
+    assert.equal(route().source, '分组 · OCI')
+    assert.equal(route().choice, 'default')
+    routing.groups['group:lon'] = 'native'
+    assert.equal(route().source, '分组 · LON')
+    assert.equal(route().choice, 'native')
+    routing.groups['group:prod'] = 'direct'
+    assert.equal(route().choice, 'direct')
+    routing.profiles[host.id] = 'native'
+    assert.equal(route().source, '单机规则')
+    assert.equal(resolveRoute(routing, host, store, 'default').source, '仅本次')
+    delete routing.profiles[host.id]
+    for (const group of [null, 'orphan', 'a']) { assert.equal(route({ ...host, group }).source, '默认线路') }
+    routing.groups['group:b'] = 'default'
+    assert.equal(route({ ...host, group: 'a' }).choice, 'default')
+})
+
+test('saving a top-level rule reaches nested SSH profiles and tracks newly added or moved groups', async () => {
+    const store = { proxyManager: {}, groups: [{ id: 'oci', name: 'OCI' }, { id: 'other', name: 'Other' },
+        { id: 'lon', name: 'LON', parentGroupId: 'oci' }, { id: 'prod', name: 'Production', parentGroupId: 'lon' }],
+        profiles: [{ ...profile, group: 'prod' }, { ...profile, id: 'outside', group: 'other' }] }
+    let refresh
+    const config = { store, changed$: { subscribe (fn) { refresh = fn; return { unsubscribe () {} } } },
+        save: async () => refresh() }
+    const settings = new (loadSettings())(config, { getConfigProxyForProfile: p => p }, {})
+    const root = settings.groups.find(g => g.key === 'group:oci')
+    assert.equal(root.profiles.length, 0)
+    assert.equal(root.children[0].parentKey, root.key)
+    settings.inspect(store.profiles[0])
+    settings.draft.groups['group:prod'] = 'direct'
+    settings.draft.groups['group:lon'] = 'native'
+    settings.draft.groups['group:other'] = 'native'
+    settings.draft.profiles.exception = 'direct'
+    settings.setGroupRule(root.key, 'default')
+    assert.equal(settings.previewSource, '分组 · OCI')
+    assert.equal(settings.parentRouteLabel('group:lon'), '默认代理')
+    assert.equal(settings.connectionChoice('host', 'group:prod'), 'default')
+    await settings.save()
+    assert.equal(store.profiles[0].options.socksProxyHost, '127.0.0.1')
+    assert.equal(store.profiles[1].options.socksProxyHost, undefined)
+    assert.deepEqual({ ...store.proxyManager.routing.groups }, { 'group:other': 'native', 'group:oci': 'default' })
+    assert.equal(settings.connectionChoice('exception', 'group:prod'), 'direct')
+
+    settings.setGroupRule('group:lon', 'direct')
+    assert.equal(settings.previewSource, '分组 · LON')
+    assert.equal(settings.connectionChoice('host', 'group:prod'), 'direct')
+    settings.setGroupRule('group:lon', '')
+    assert.equal(settings.previewSource, '分组 · OCI')
+    store.groups.push({ id: 'sin', name: 'SIN', parentGroupId: 'oci' })
+    store.profiles.push({ ...profile, id: 'new', group: 'sin' })
+    store.groups.find(g => g.id === 'lon').parentGroupId = 'other'
+    refresh()
+    assert.equal(settings.connectionChoice('new', 'group:sin'), 'default')
+    assert.equal(settings.connectionChoice('host', 'group:prod'), 'native')
+    assert.equal(resolveRoute(store.proxyManager.routing, store.profiles[2], store).source, '分组 · OCI')
+})
+
 test('sync reordering profiles preserves native group, subgroup and connection display order', () => {
     const groups = [{ id: 'root', name: 'Team' }, { id: 'z', name: 'Zulu', parentGroupId: 'root' },
         { id: 'a', name: 'Alpha', parentGroupId: 'root' }]

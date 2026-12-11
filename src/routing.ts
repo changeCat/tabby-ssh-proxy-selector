@@ -32,11 +32,31 @@ export function groupKey (p: any): string {
     return key ? 'group:' + key : 'ungrouped'
 }
 
-export function groupLabel (key: string, store: any): string {
-    if (key === 'ungrouped') { return '未分组' }
-    const id = key.slice(6)
-    const groups = [...(Array.isArray(store.groups) ? store.groups : []), ...(Array.isArray(store.profileGroups) ? store.profileGroups : [])]
-    return groups.find(g => g.id === id)?.name || id
+export type GroupDefinitions = Map<string, { name: string, parentGroupId?: string }>
+
+export function groupDefinitions (store: any): GroupDefinitions {
+    const definitions: GroupDefinitions = new Map()
+    const groups = Array.isArray(store.groups) ? store.groups : []
+    const legacy = Array.isArray(store.profileGroups) ? store.profileGroups : []
+    for (const group of [...legacy, ...groups]) { definitions.set('group:' + group.id, group) }
+    return definitions
+}
+
+export function * groupAncestry (key: string, definitions: GroupDefinitions): Generator<string> {
+    const visited = new Set<string>()
+    while (!visited.has(key)) {
+        yield key
+        visited.add(key)
+        const parent = definitions.get(key)?.parentGroupId
+        if (!parent || !definitions.has('group:' + parent)) { return }
+        key = 'group:' + parent
+    }
+}
+
+function ruleGroup (config: RoutingConfig, group: string, definitions: GroupDefinitions): string | undefined {
+    for (const key of groupAncestry(group, definitions)) {
+        if (config.groups[key]) { return key }
+    }
 }
 
 export interface Route {
@@ -45,16 +65,17 @@ export interface Route {
     preset?: Preset
 }
 
-export function configuredChoice (config: RoutingConfig, profileId: string, group: string): string {
-    return config.profiles[profileId] || config.groups[group] || 'native'
+export function groupChoice (config: RoutingConfig, group: string, definitions: GroupDefinitions): string {
+    const key = ruleGroup(config, group, definitions)
+    return key ? config.groups[key] : 'native'
 }
 
-export function resolveRoute (config: RoutingConfig, profile: any, store: any, temporary?: string): Route {
-    const group = groupKey(profile)
+export function resolveRoute (config: RoutingConfig, profile: any, store: any, temporary?: string, definitions = groupDefinitions(store)): Route {
     const own = config.profiles[profile.id]
-    const inherited = config.groups[group]
-    const choice = temporary || configuredChoice(config, profile.id, group)
-    const source = temporary ? '仅本次' : own ? '单机规则' : inherited ? '分组 · ' + groupLabel(group, store) : '默认线路'
+    const group = ruleGroup(config, groupKey(profile), definitions)
+    const choice = temporary || own || (group && config.groups[group]) || 'native'
+    const label = group === 'ungrouped' ? '未分组' : definitions.get(group)?.name || group?.slice(6)
+    const source = temporary ? '仅本次' : own ? '单机规则' : group ? '分组 · ' + label : '默认线路'
     const preset = config.presets.find(item => item.id === choice)
     if (choice !== 'native' && choice !== 'direct' && !preset) { throw new Error('找不到所选代理预设，请重新选择线路') }
     return { choice, source, preset }
@@ -104,10 +125,11 @@ export function choiceForConnection (routing: RoutingConfig, connection: ReturnT
 // Stage all changes before updating any profile so a broken rule cannot partially apply a group.
 export function syncProfileConnections (store: any, routing: RoutingConfig): () => void {
     const profiles: any[] = store.profiles || []
+    const definitions = groupDefinitions(store)
     const edits = []
     for (const [index, profile] of profiles.entries()) {
         if (profile.type !== 'ssh' || !profile.id) { continue }
-        const fields = connectionFields(resolveRoute(routing, profile, store))
+        const fields = connectionFields(resolveRoute(routing, profile, store, undefined, definitions))
         if (fields && Object.entries(fields).some(([key, value]) => profile.options?.[key] !== value)) {
             edits.push({ index, profile, next: { ...profile, options: { ...profile.options, ...fields } } })
         }
