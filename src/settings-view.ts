@@ -11,15 +11,20 @@ function routeOptions (choice: string): string {
 export const template: string = `
 <main class="manager">
   <header class="heading">
-    <div><h2>SSH 代理管理 <small class="muted">插件版本 v${version}</small></h2><p>配置代理预设，为分组或单个连接指定线路。</p></div>
-    <div class="heading-actions">
-      <button class="action" [disabled]="updater.busy || updater.restartPending" (click)="updater.run()">检查更新</button>
-      <button class="action" *ngIf="updater.available" [disabled]="updater.busy" (click)="updater.run(true)">安装更新 v{{ updater.available.version }}</button>
-      <button class="btn btn-primary" [disabled]="saving || !dirty" (click)="save()">{{ saving ? '保存中…' : '保存更改' }}</button>
+    <div>
+      <div class="plugin-heading">
+        <h2>SSH 代理管理</h2>
+        <span class="version-check"><small>插件版本 v${version}</small>
+          <button class="action" [disabled]="updater.busy || updater.restartPending" (click)="updater.run()">检查更新</button>
+        </span>
+        <button class="action" *ngIf="updater.available" [disabled]="updater.busy" (click)="updater.run(true)">安装更新 v{{ updater.available.version }}</button>
+        <small role="status" *ngIf="updater.message">{{ updater.message }}</small>
+        <small role="alert" class="error" *ngIf="updater.error">{{ updater.error }}</small>
+      </div>
+      <p>配置代理预设，为分组或单个连接指定线路。</p>
     </div>
+    <button class="btn btn-primary" [disabled]="saving || !dirty" (click)="save()">{{ saving ? '保存中…' : '保存更改' }}</button>
   </header>
-  <p *ngIf="updater.message" class="notice" role="status">{{ updater.message }}</p>
-  <p *ngIf="updater.error" class="notice error" role="alert">{{ updater.error }}</p>
   <p *ngIf="!runtime.supported" class="notice error">当前 Tabby 版本缺少所需的 SSH 会话入口，线路规则无法应用。</p>
   <p *ngIf="message" class="notice" [class.error]="hasError" role="status">{{ message }}</p>
 
@@ -140,8 +145,10 @@ export const styles: string = `
 fieldset { border:0; padding:0; min-width:0; margin:0; }
 .heading,.section-title,.group-head,.profile-row { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
 .heading { margin-bottom:22px; } h2,h3,p { margin:0; }
-.heading-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
-.heading h2 small { font-size:12px; font-weight:400; }
+.plugin-heading { display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; overflow-wrap:anywhere; }
+.version-check { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; font-size:12px; }
+.version-check small { font-size:inherit; }
+.version-check .action { padding:2px 4px; }
 h2 { font-size:1.6rem; letter-spacing:.015em; font-weight:650; } h3 { font-size:1.12rem; font-weight:650; }
 .heading p,.muted,.history,small { color:var(--secondary); } .heading p { margin-top:5px; }
 .panel { border:1px solid var(--line); border-radius:8px; padding:14px 16px; background:rgba(32,44,56,.20); }
