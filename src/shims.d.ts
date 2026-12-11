@@ -22,6 +22,7 @@ declare module '@angular/forms' {
 declare module 'tabby-core' {
     export const BOOTSTRAP_DATA: any
     export class ProfilesService {
+        providerForProfile (profile: any): { settingsComponent?: any } | null
         newTabParametersForProfile (profile: any): Promise<any>
         getConfigProxyForProfile (profile: any): any
     }

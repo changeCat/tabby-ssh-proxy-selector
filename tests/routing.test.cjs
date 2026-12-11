@@ -215,10 +215,17 @@ test('normal login, retries and concurrent temporary tabs stay isolated', async 
         tabs.push(tab)
         return tab
     } }
-    const profiles = { newTabParametersForProfile: async p => ({ inputs: { profile: { ...p } } }) }
+    class Editor {
+        getConnectionDropdownTitle () { return this.connectionMode }
+    }
+    const profiles = {
+        newTabParametersForProfile: async p => ({ inputs: { profile: { ...p } } }),
+        providerForProfile: () => ({ settingsComponent: Editor }),
+    }
     const routing = readRouting()
     routing.groups['group:servers'] = 'default'
-    const service = new Service({ store: { proxyManager: { routing } } }, profiles, app)
+    const store = { proxyManager: { routing }, profiles: [profile], groups: [team] }
+    const service = new Service({ store }, profiles, app)
     const native = { ...profile, id: 'outside', group: 'other' }
     const normal = app.openNewTab(await profiles.newTabParametersForProfile(native))
     await service.openOnce(profile, { choice: 'direct' })
@@ -236,4 +243,21 @@ test('normal login, retries and concurrent temporary tabs stay isolated', async 
     assert.equal(tabs[1].paths.at(-1), 'direct')
     assert.match(service.recent.get('host').path, /^直连/)
     assert.deepEqual(profile.options, { host: 'example.test' })
+
+    // Save a new host after the group rule exists, then reopen its native editor and launch normally.
+    const added = { ...profile, id: 'new-host' }
+    store.profiles.push(added)
+    const editor = Object.assign(new Editor(), { profile: added, connectionMode: 'Direct' })
+    assert.match(editor.getConnectionDropdownTitle(), /默认代理 · SOCKS5（分组 · 服务器，SSH 配置：Direct）/)
+    const addedTab = app.openNewTab(await profiles.newTabParametersForProfile(added))
+    await addedTab.initializeSession()
+    assert.deepEqual(addedTab.paths, ['127.0.0.1'])
+    assert.equal(service.recent.get(added.id).source, '分组 · 服务器')
+    routing.presets[0].protocol = 'http-connect'
+    assert.match(editor.getConnectionDropdownTitle(), /默认代理 · HTTP CONNECT/)
+    routing.profiles[added.id] = 'direct'
+    assert.match(editor.getConnectionDropdownTitle(), /直连（单机规则/)
+    routing.profiles[added.id] = 'native'
+    assert.equal(editor.getConnectionDropdownTitle(), 'Direct')
+    assert.deepEqual(added.options, { host: 'example.test' })
 })
