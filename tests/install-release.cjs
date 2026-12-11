@@ -9,7 +9,7 @@ const windows = process.platform === 'win32'
 assert.ok(windows || process.platform === 'darwin', 'Run on Windows or macOS')
 const archive = path.resolve(__dirname, '..', `${name}-${version}.zip`)
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'tabby install test-'))
-try {
+async function run () {
     const release = path.join(scratch, 'release')
     const home = path.join(scratch, 'user home')
     const appData = windows ? path.join(home, 'AppData', 'Roaming') : path.join(home, 'Library', 'Application Support')
@@ -77,6 +77,29 @@ try {
     assert.ok(!fs.existsSync(obsolete))
     assert.equal(fs.readFileSync(config, 'utf8'), 'preserve')
 
+    // Load the updater as an earlier running version in this isolated Tabby profile.
+    const manifestPath = path.join(target, 'package.json')
+    fs.writeFileSync(manifestPath, JSON.stringify({ ...manifest, version: '0.0.0' }))
+    delete require.cache[require.resolve(manifestPath)]
+    const { installUpdate } = require(path.join(target, 'dist', 'plugin-update'))
+    const bytes = fs.readFileSync(archive)
+    const digest = 'sha256:' + require('node:crypto').createHash('sha256').update(bytes).digest('hex')
+    const update = { version, size: bytes.length, digest }
+    const get = async () => bytes
+    fs.writeFileSync(obsolete, 'previous version')
+    const beforeUpdate = fs.readFileSync(rootManifest, 'utf8')
+    await assert.rejects(installUpdate(plugins, { ...update, digest: '' }, get), /SHA-256/)
+    await assert.rejects(installUpdate(plugins, { ...update, version: '99.0.0' }, get), /Unexpected package version/)
+    assert.equal(fs.readFileSync(rootManifest, 'utf8'), beforeUpdate)
+    assert.ok(fs.existsSync(obsolete))
+    await installUpdate(plugins, update, get)
+    assert.equal(JSON.parse(fs.readFileSync(manifestPath)).version, version)
+    assert.ok(!fs.existsSync(obsolete))
+    assert.equal(fs.readFileSync(config, 'utf8'), 'preserve')
+    assert.deepEqual(JSON.parse(fs.readFileSync(rootManifest)), registered)
+    verifyBoth()
+    await assert.rejects(installUpdate(plugins, update, get), /Installed version changed/)
+
     // Reinstall Sync Config using npm's reifier after proxy installation.
     fs.rmSync(target, { recursive: true })
     manage('--no-save', syncSpec)
@@ -98,7 +121,8 @@ try {
     assert.notEqual(failed.status, 0)
     assert.equal(fs.readFileSync(rootManifest, 'utf8'), previousManifest)
     verifyBoth()
-    console.log('Passed installation, upgrade, both plugin install orders, offline recovery and invalid archive checks.')
-} finally {
-    fs.rmSync(scratch, { recursive: true, force: true })
+    console.log('Passed manual and in-app updates, integrity checks, stale update protection, plugin coexistence and offline recovery.')
 }
+run().finally(() => {
+    fs.rmSync(scratch, { recursive: true, force: true })
+}).catch(error => { console.error(error); process.exitCode = 1 })

@@ -30,7 +30,7 @@ function loadSettings () {
     try {
         Module._load = function (id, ...args) {
             if (id === '@angular/core') { return { Component: () => target => target, Inject: () => () => {} } }
-            if (id === 'tabby-core' || id === './ssh-proxy.service') { return {} }
+            if (id === 'tabby-core' || id === './ssh-proxy.service' || id === './plugin-update.service') { return {} }
             return load.call(this, id, ...args)
         }
         return require('../dist/settings-tab.component').ProxyManagerSettingsComponent

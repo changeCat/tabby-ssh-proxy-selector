@@ -4,6 +4,7 @@ set -eu
 name=tabby-ssh-proxy-selector
 archive="$(cd "$(dirname "$0")" && pwd)/$name.tgz"
 plugins="${HOME:?}/Library/Application Support/tabby/plugins"
+if [ -n "${TABBY_PROXY_UPDATE_VERSION:-}" ]; then plugins="${TABBY_PROXY_UPDATE_PLUGINS:?}"; fi
 target="$plugins/node_modules/$name"
 stage="$plugins/.ssh-proxy-installing"
 cache="$plugins/.ssh-proxy-packages"
@@ -38,8 +39,14 @@ trap 'exit 1' HUP INT TERM
 if [ -e "$target" ]; then
     [ "$(package_name "$target")" = "$name" ] || die "A different package occupies $target"
 fi
+if [ -n "${TABBY_PROXY_UPDATE_VERSION:-}" ]; then
+    [ "$(plutil -extract version raw -o - "$target/package.json")" = "$TABBY_PROXY_RUNNING_VERSION" ] || die 'Installed version changed. Restart Tabby and check again.'
+fi
 tar -xzf "$archive" -C "$stage"
 [ "$(package_name "$stage/package")" = "$name" ] || die 'Unexpected plugin package.'
+if [ -n "${TABBY_PROXY_UPDATE_VERSION:-}" ]; then
+    [ "$(plutil -extract version raw -o - "$stage/package/package.json")" = "$TABBY_PROXY_UPDATE_VERSION" ] || die 'Unexpected package version.'
+fi
 for file in dist/index.js node_modules/socks/package.json node_modules/smart-buffer/package.json node_modules/ip-address/package.json; do
     [ -f "$stage/package/$file" ] || die "Incomplete archive: $file"
 done

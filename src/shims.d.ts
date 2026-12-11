@@ -5,7 +5,10 @@ declare module '@angular/core' {
     export function Component (_metadata: any): ClassDecorator
     export function Directive (_metadata: any): ClassDecorator
     export class ElementRef<T> { nativeElement: T }
-    export class NgZone { runOutsideAngular<T> (callback: () => T): T }
+    export class NgZone {
+        run<T> (callback: () => T): T
+        runOutsideAngular<T> (callback: () => T): T
+    }
 }
 
 declare module '@angular/common' {
@@ -17,6 +20,7 @@ declare module '@angular/forms' {
 }
 
 declare module 'tabby-core' {
+    export const BOOTSTRAP_DATA: any
     export class ProfilesService {
         newTabParametersForProfile (profile: any): Promise<any>
         getConfigProxyForProfile (profile: any): any
@@ -33,6 +37,7 @@ declare module 'tabby-core' {
         store: any
         readonly changed$: { subscribe (next: () => void): { unsubscribe (): void } }
         save (): void | Promise<void>
+        requestRestart (): void
     }
 
     export class LogService {

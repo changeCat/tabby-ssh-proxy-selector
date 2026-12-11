@@ -10,6 +10,12 @@ macOS（Apple Silicon 和 Intel）与 Windows 共用一个 ZIP。安装和升级
 2. **macOS** 双击 `install.command`。**Windows** 双击 `install.cmd`。
 3. 重新打开 Tabby，进入 **设置 → SSH 代理管理**，即可选择要使用代理的连接。
 
+### 在 Tabby 中更新
+
+打开 **设置 → SSH 代理管理**，点击 **检查更新**。发现新的 GitHub 正式版后，点击 **安装更新**。插件会校验发布包的 SHA-256，然后安装到当前 Tabby 的插件目录。完整退出并重新打开 Tabby 后，可在标题旁确认新版本。
+
+如果旧版设置页没有 **检查更新** 按钮，先使用上面的 ZIP 安装步骤升级一次。
+
 ### 与 Sync Config 等插件共存
 
 ZIP 中的 `tabby-ssh-proxy-selector.tgz` 是安装脚本使用的离线包。安装器会把它缓存到 Tabby 数据目录的 `plugins/.ssh-proxy-packages/`，并在 `plugins/package.json` 中登记本插件，同时保留已有插件。之后在 Tabby 中安装或更新 Sync Config 时，插件管理器可以从缓存恢复代理插件。

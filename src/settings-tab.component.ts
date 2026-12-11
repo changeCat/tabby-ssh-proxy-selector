@@ -7,6 +7,7 @@ import { testConnection } from './connection-test'
 import { storePassword } from './proxy-credentials'
 import { Preset, RoutingConfig, usesAuthentication } from './types'
 import { styles, template } from './settings-view'
+import { PluginUpdateService } from './plugin-update.service'
 
 interface ProfileGroupNode {
     key: string
@@ -47,6 +48,7 @@ export class ProxyManagerSettingsComponent {
         @Inject(ConfigService) private config: ConfigService,
         @Inject(ProfilesService) private profiles: ProfilesService,
         @Inject(SSHProxyService) public runtime: SSHProxyService,
+        @Inject(PluginUpdateService) public updater: PluginUpdateService,
     ) {
         this.draft = readRouting(config.store.proxyManager)
         this.editor = this.draft.presets[0]
