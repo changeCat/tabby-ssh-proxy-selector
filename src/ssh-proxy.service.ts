@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@angular/core'
 import { AppService, ConfigService, ProfilesService } from 'tabby-core'
 import { SSHTabComponent } from 'tabby-ssh'
-import { readRouting, resolveRoute, sessionProfile, pathLabel, Route } from './routing'
+import { choiceForConnection, connectionFields, nativeConnection, readRouting, resolveRoute, sessionProfile, pathLabel, Route } from './routing'
 import { withProxySession } from './proxy-session'
 import { usesAuthentication } from './types'
 
@@ -9,6 +9,8 @@ import { usesAuthentication } from './types'
 export class SSHProxyService {
     readonly recent = new Map<string, { path: string, source: string, time: string }>()
     private readonly once = new WeakMap<object, Route>()
+    private readonly editSources = new WeakMap<object, object>()
+    private readonly editedConnections = new WeakMap<object, ReturnType<typeof nativeConnection>>()
     readonly supported = typeof SSHTabComponent?.prototype.setupOneSession === 'function'
         && typeof SSHTabComponent?.prototype.initializeSession === 'function'
 
@@ -18,6 +20,7 @@ export class SSHProxyService {
         @Inject(AppService) private app: AppService,
     ) {
         if (!this.supported) { return }
+        this.trackProfileWrites()
         const prototype = SSHTabComponent.prototype
         const setup = prototype.setupOneSession
         const initialize = prototype.initializeSession
@@ -56,6 +59,48 @@ export class SSHProxyService {
     savedRoute (profile: any): Route {
         const store = this.config.store
         return resolveRoute(readRouting(store.proxyManager), profile, store)
+    }
+
+    stageConnectionEdit (editorProfile: any, connection: ReturnType<typeof nativeConnection>): void {
+        const source = this.editSources.get(editorProfile)
+        if (source) { this.editedConnections.set(source, connection) }
+    }
+
+    private trackProfileWrites (): void {
+        const profiles = this.profiles
+        if (typeof profiles.getConfigProxyForProfile !== 'function') { return }
+        const resolve = profiles.getConfigProxyForProfile.bind(profiles)
+        profiles.getConfigProxyForProfile = (source, options) => {
+            const resolved = resolve(source, options)
+            // The modal edits a ConfigProxy but returns its partial source to newProfile/writeProfile.
+            if (source.type === 'ssh') { this.editSources.set(resolved, source) }
+            return resolved
+        }
+        for (const method of ['newProfile', 'writeProfile'] as const) {
+            if (typeof profiles[method] !== 'function') { continue }
+            const write = profiles[method].bind(profiles)
+            profiles[method] = async (profile, ...args) => {
+                if (profile.type !== 'ssh') { return write(profile, ...args) }
+                const store = this.config.store
+                const routing = readRouting(store.proxyManager)
+                const edited = this.editedConnections.get(profile)
+                const override = edited && choiceForConnection(routing, edited)
+                const fields = connectionFields(resolveRoute(routing, profile, store, override))
+                const result = await write(profile, ...args)
+                // Tabby assigns new IDs during insertion. Commit the rule in the same save as the host.
+                const saved = store.profiles.find(p => p.id === profile.id)
+                if (saved) {
+                    if (fields) { Object.assign(saved.options ??= {}, fields) }
+                    if (override) {
+                        const latest = readRouting(store.proxyManager)
+                        latest.profiles[profile.id] = override
+                        store.proxyManager.routing = latest
+                    }
+                }
+                this.editedConnections.delete(profile)
+                return result
+            }
+        }
     }
 
     async openOnce (profile: any, route: Route): Promise<void> {

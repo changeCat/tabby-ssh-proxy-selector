@@ -68,20 +68,56 @@ export function validateEndpoint (endpoint: ProxyEndpoint): void {
     }
 }
 
-export function sessionProfile (profile: any, route: Route): any {
-    if (route.choice === 'native') { return profile }
+export function connectionFields (route: Route) {
+    if (route.choice === 'native') { return undefined }
     const preset = route.preset
     if (preset) { validateEndpoint(preset) }
     const socks = preset?.protocol === 'socks5'
     const http = preset?.protocol === 'http-connect'
     return {
-        ...profile,
-        options: {
-            ...profile.options,
-            proxyCommand: null, jumpHost: null,
-            socksProxyHost: socks ? preset.host : null, socksProxyPort: socks ? Number(preset.port) : null,
-            httpProxyHost: http ? preset.host : null, httpProxyPort: http ? Number(preset.port) : null,
-        },
+        proxyCommand: null, jumpHost: null,
+        socksProxyHost: socks ? preset.host : null, socksProxyPort: socks ? Number(preset.port) : null,
+        httpProxyHost: http ? preset.host : null, httpProxyPort: http ? Number(preset.port) : null,
+    }
+}
+
+export function sessionProfile (profile: any, route: Route): any {
+    const fields = connectionFields(route)
+    return fields ? { ...profile, options: { ...profile.options, ...fields } } : profile
+}
+
+export function nativeConnection (options: any) {
+    if (options.proxyCommand) { return { mode: 'command', host: options.proxyCommand } }
+    if (options.jumpHost) { return { mode: 'jump', host: options.jumpHost } }
+    if (options.socksProxyHost) { return { mode: 'socks5', host: options.socksProxyHost, port: Number(options.socksProxyPort || 1080) } }
+    if (options.httpProxyHost) { return { mode: 'http-connect', host: options.httpProxyHost, port: Number(options.httpProxyPort || 8080) } }
+    return { mode: 'direct' }
+}
+
+export function choiceForConnection (routing: RoutingConfig, connection: ReturnType<typeof nativeConnection>): string {
+    if (connection.mode === 'direct') { return 'direct' }
+    const matches = routing.presets.filter(p => p.protocol === connection.mode &&
+        p.host === connection.host && Number(p.port) === connection.port)
+    return matches.length === 1 ? matches[0].id : 'native'
+}
+
+// Stage all changes before updating any profile so a broken rule cannot partially apply a group.
+export function syncProfileConnections (store: any, routing: RoutingConfig): () => void {
+    const profiles: any[] = store.profiles || []
+    const edits = []
+    for (const [index, profile] of profiles.entries()) {
+        if (profile.type !== 'ssh' || !profile.id) { continue }
+        const fields = connectionFields(resolveRoute(routing, profile, store))
+        if (fields && Object.entries(fields).some(([key, value]) => profile.options?.[key] !== value)) {
+            edits.push({ index, profile, next: { ...profile, options: { ...profile.options, ...fields } } })
+        }
+    }
+    for (const { index, next } of edits) { profiles[index] = next }
+    return () => {
+        for (const { profile, next } of edits) {
+            const index = profiles.indexOf(next)
+            if (index >= 0) { profiles[index] = profile }
+        }
     }
 }
 

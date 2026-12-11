@@ -28,7 +28,9 @@ declare module 'tabby-core' {
     export class ProfilesService {
         providerForProfile (profile: any): { settingsComponent?: any } | null
         newTabParametersForProfile (profile: any): Promise<any>
-        getConfigProxyForProfile (profile: any): any
+        getConfigProxyForProfile (profile: any, options?: any): any
+        newProfile (profile: any, options?: any): Promise<void>
+        writeProfile (profile: any): Promise<void>
     }
     export class AppService {
         openNewTab (params: any): any

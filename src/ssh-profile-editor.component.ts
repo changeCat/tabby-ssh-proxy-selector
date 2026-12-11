@@ -1,6 +1,7 @@
 import { Component, Inject, InjectionToken, Type, ViewChild, ViewContainerRef } from '@angular/core'
 import { ProfilesService } from 'tabby-core'
 import { SSHProxyService } from './ssh-proxy.service'
+import { connectionFields, nativeConnection } from './routing'
 
 interface NativeEditor {
     profile: any
@@ -21,6 +22,7 @@ export class SSHProxyProfileEditorComponent {
     routeLabel = ''
     @ViewChild('fields', { read: ViewContainerRef, static: true }) fields: ViewContainerRef
     private editor: NativeEditor
+    private initialConnection: ReturnType<typeof nativeConnection>
 
     constructor (
         @Inject(NATIVE_SSH_EDITOR) private editorType: Type<NativeEditor>,
@@ -30,10 +32,15 @@ export class SSHProxyProfileEditorComponent {
     ngOnInit (): void {
         this.editor = this.fields.createComponent(this.editorType).instance
         this.editor.profile = this.profile
+        this.initialConnection = nativeConnection(this.profile.options)
         if (!this.profile.id) { return }
         try {
-            const { choice, source, preset } = this.runtime.savedRoute(this.profile)
+            const route = this.runtime.savedRoute(this.profile)
+            const { choice, source, preset } = route
             if (choice === 'native') { return }
+            // Tabby initializes the native selector from this editable copy on its first change detection.
+            Object.assign(this.profile.options, connectionFields(route))
+            this.initialConnection = nativeConnection(this.profile.options)
             const label = preset ? preset.name + ' · ' + (preset.protocol === 'socks5' ? 'SOCKS5' : 'HTTP CONNECT') : '直连'
             this.routeLabel = '已保存线路：' + label + '（' + source + '）'
         } catch (error) {
@@ -41,7 +48,14 @@ export class SSHProxyProfileEditorComponent {
         }
     }
 
-    save (): void { this.editor.save?.() }
+    save (): void {
+        this.editor.save?.()
+        const connection = nativeConnection(this.profile.options)
+        const initial = this.initialConnection
+        if (connection.mode !== initial.mode || connection.host !== initial.host || connection.port !== initial.port) {
+            this.runtime.stageConnectionEdit(this.profile, connection)
+        }
+    }
 }
 
 export function registerSSHProfileEditor (profiles: ProfilesService, runtime: SSHProxyService): Type<NativeEditor> | undefined {

@@ -65,7 +65,7 @@ export const template: string = `
 
     <section class="panel rules">
       <div class="section-title"><h3 id="route-list-title">连接线路</h3><span class="muted">{{ count }} 个 SSH 配置</span></div>
-      <p *ngIf="count" class="route-help muted">「按 SSH 配置连接」使用主机「通用 → 连接」中保存的方式。选择代理预设会在连接时优先使用该代理。</p>
+      <p *ngIf="count" class="route-help muted">保存代理预设会同步主机「通用 → 连接」的协议、地址和端口。在主机里更改连接方式并保存，会为该主机设置单机线路。「按 SSH 配置连接」使用主机当前保存的方式。</p>
       <div *ngIf="count" proxyRouteScroll class="route-list" role="region" aria-labelledby="route-list-title" tabindex="0">
         <ng-container *ngTemplateOutlet="groupList; context: { $implicit: groups }"></ng-container>
         <ng-template #groupList let-items>

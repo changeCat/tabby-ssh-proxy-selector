@@ -1,7 +1,7 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const Module = require('node:module')
-const { readRouting, resolveRoute, sessionProfile } = require('../dist/routing')
+const { readRouting, resolveRoute, sessionProfile, nativeConnection, choiceForConnection } = require('../dist/routing')
 
 const team = { id: 'servers', name: '服务器' }
 const profile = Object.freeze({ id: 'host', type: 'ssh', group: team.id, options: Object.freeze({ host: 'example.test' }) })
@@ -37,6 +37,36 @@ function loadSettings () {
     } finally { Module._load = load }
 }
 
+test('native edits match one preset by protocol and endpoint and preserve custom connection methods', () => {
+    const config = readRouting()
+    const socks = config.presets[0]
+    config.presets.push({ ...socks, id: 'web', protocol: 'http-connect' })
+    const choice = options => choiceForConnection(config, nativeConnection(options))
+    assert.equal(choice({ socksProxyHost: socks.host }), socks.id)
+    assert.equal(choice({ httpProxyHost: socks.host, httpProxyPort: socks.port }), 'web')
+    assert.equal(choice({ httpProxyHost: 'custom' }), 'native')
+    assert.equal(choice({ proxyCommand: 'custom command' }), 'native')
+    assert.equal(choice({ jumpHost: 'jump' }), 'native')
+    config.presets.push({ ...socks, id: 'second' })
+    assert.equal(choice({ socksProxyHost: socks.host }), 'native')
+})
+
+test('a failed settings save restores the previous host options and routing document', async () => {
+    const manager = { routing: readRouting() }
+    const original = manager.routing
+    const store = { proxyManager: manager, profiles: [profile] }
+    const settings = new (loadSettings())({ store, changed$: { subscribe: () => ({ unsubscribe () {} }) },
+        save: async () => {
+            assert.equal(store.profiles[0].options.socksProxyHost, '127.0.0.1')
+            throw Error('disk full')
+        } }, {}, {})
+    settings.setRule(settings.draft.groups, 'group:servers', 'default')
+    await settings.save()
+    assert.equal(settings.message, 'disk full')
+    assert.equal(store.profiles[0], profile)
+    assert.equal(manager.routing, original)
+})
+
 test('settings keep the group preset through save and inherit it for newly added profiles', async () => {
     const Settings = loadSettings()
     const listeners = new Set()
@@ -59,6 +89,8 @@ test('settings keep the group preset through save and inherit it for newly added
     assert.equal(settings.connectionChoice(profile.id, group), 'default')
     await settings.save()
     assert.equal(JSON.parse(saved).routing.groups[group], 'default')
+    assert.equal(store.profiles[0].options.socksProxyHost, '127.0.0.1')
+    assert.equal(store.profiles[0].options.socksProxyPort, 1080)
     settings.ngOnDestroy()
     store.proxyManager = JSON.parse(saved)
 
@@ -217,6 +249,9 @@ test('normal login, retries and concurrent temporary tabs stay isolated', async 
     } }
     const profiles = {
         newTabParametersForProfile: async p => ({ inputs: { profile: { ...p } } }),
+        getConfigProxyForProfile: p => ({ ...p, options: { ...p.options } }),
+        newProfile: async p => { p.id = 'new-host'; store.profiles.push(p) },
+        writeProfile: async p => { store.profiles[store.profiles.findIndex(saved => saved.id === p.id)] = p },
     }
     const routing = readRouting()
     routing.groups['group:servers'] = 'default'
@@ -241,16 +276,22 @@ test('normal login, retries and concurrent temporary tabs stay isolated', async 
     assert.deepEqual(profile.options, { host: 'example.test' })
 
     // A newly added host uses the group preset even with a native direct connection.
-    const added = { ...profile, id: 'new-host' }
-    store.profiles.push(added)
+    const added = { ...profile, id: '', options: { ...profile.options } }
+    await profiles.newProfile(added)
+    assert.equal(added.options.socksProxyHost, '127.0.0.1')
     const addedTab = app.openNewTab(await profiles.newTabParametersForProfile(added))
     await addedTab.initializeSession()
     assert.deepEqual(addedTab.paths, ['127.0.0.1'])
     assert.equal(service.recent.get(added.id).source, '分组 · 服务器')
-    routing.profiles[added.id] = 'native'
+    const edit = { ...added, options: { host: 'example.test' } }
+    service.stageConnectionEdit(profiles.getConfigProxyForProfile(edit), { mode: 'direct' })
+    assert.equal(service.savedRoute(added).choice, 'default')
+    await profiles.writeProfile(edit)
+    assert.equal(service.savedRoute(edit).choice, 'direct')
+    assert.equal(store.proxyManager.routing.groups['group:servers'], 'default')
+    assert.equal(edit.options.socksProxyHost, null)
     await addedTab.initializeSession()
     assert.equal(addedTab.paths.at(-1), 'direct')
-    assert.deepEqual(added.options, { host: 'example.test' })
 })
 
 test('the SSH editor keeps the native connection picker and saves native edits under a group rule', () => {
@@ -275,7 +316,9 @@ test('the SSH editor keeps the native connection picker and saves native edits u
     const provider = { settingsComponent: NativeEditor }
     const routing = readRouting()
     routing.groups['group:servers'] = 'default'
-    const runtime = { supported: true, savedRoute: p => resolveRoute(routing, p, { groups: [team] }) }
+    const edits = []
+    const runtime = { supported: true, savedRoute: p => resolveRoute(routing, p, { groups: [team] }),
+        stageConnectionEdit: (p, connection) => edits.push([p.id, connection]) }
     const nativeType = registerSSHProfileEditor({ providerForProfile: () => provider }, runtime)
     assert.equal(nativeType, NativeEditor)
     const native = new NativeEditor()
@@ -292,11 +335,15 @@ test('the SSH editor keeps the native connection picker and saves native edits u
     const edited = { ...profile, options: { ...profile.options, socksProxyHost: 'native.test' } }
     const wrapper = open(edited)
     assert.match(wrapper.routeLabel, /默认代理 · SOCKS5（分组 · 服务器）/)
+    assert.equal(edited.options.socksProxyHost, '127.0.0.1')
     assert.equal(native.getConnectionDropdownTitle(), 'SOCKS proxy')
+    wrapper.save()
+    assert.deepEqual(edits, [])
     native.mode = 'Direct'
     wrapper.save()
     assert.equal(native.getConnectionDropdownTitle(), 'Direct')
     assert.equal(edited.options.socksProxyHost, null)
+    assert.deepEqual(edits, [[edited.id, { mode: 'direct' }]])
     assert.equal(runtime.savedRoute(edited).choice, 'default')
     routing.profiles[edited.id] = 'direct'
     assert.match(open(edited).routeLabel, /直连（单机规则）/)

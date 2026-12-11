@@ -2,7 +2,7 @@ import { Component, Inject } from '@angular/core'
 import { ConfigService, ProfilesService } from 'tabby-core'
 import { randomUUID } from 'crypto'
 import { SSHProxyService } from './ssh-proxy.service'
-import { configuredChoice, destination, groupKey, pathLabel, readRouting, resolveRoute, sessionProfile, validateEndpoint } from './routing'
+import { configuredChoice, destination, groupKey, pathLabel, readRouting, resolveRoute, sessionProfile, syncProfileConnections, validateEndpoint } from './routing'
 import { testConnection } from './connection-test'
 import { storePassword } from './proxy-credentials'
 import { Preset, RoutingConfig, usesAuthentication } from './types'
@@ -42,6 +42,7 @@ export class ProxyManagerSettingsComponent {
     testing = false
     opening = false
     private revision = 0
+    private savedProfileRules: Record<string, string>
     private readonly configChanges: { unsubscribe (): void }
 
     constructor (
@@ -51,9 +52,20 @@ export class ProxyManagerSettingsComponent {
         @Inject(PluginUpdateService) public updater: PluginUpdateService,
     ) {
         this.draft = readRouting(config.store.proxyManager)
+        this.savedProfileRules = { ...this.draft.profiles }
         this.editor = this.draft.presets[0]
         this.refreshGroups()
-        this.configChanges = config.changed$.subscribe(() => this.refreshGroups())
+        this.configChanges = config.changed$.subscribe(() => {
+            // A native editor may save while this page has unrelated unsaved changes.
+            const latest = readRouting(this.config.store.proxyManager).profiles
+            for (const id of new Set([...Object.keys(latest), ...Object.keys(this.savedProfileRules)])) {
+                if (this.draft.profiles[id] !== this.savedProfileRules[id]) { continue }
+                if (latest[id]) { this.draft.profiles[id] = latest[id] }
+                else { delete this.draft.profiles[id] }
+            }
+            this.savedProfileRules = { ...latest }
+            this.refreshGroups()
+        })
     }
 
     ngOnDestroy (): void {
@@ -262,15 +274,18 @@ export class ProxyManagerSettingsComponent {
             }
             const manager = this.config.store.proxyManager
             const previous = manager.routing
+            const undoConnections = syncProfileConnections(this.config.store, routing)
             manager.routing = routing
             try {
                 await this.config.save()
             } catch (error) {
+                undoConnections()
                 manager.routing = previous
                 throw error
             }
             const editorId = this.editor?.id
             this.draft = readRouting(manager)
+            this.savedProfileRules = { ...this.draft.profiles }
             this.editor = this.draft.presets.find(p => p.id === editorId)
             this.passwordEdits = Object.create(null)
             this.dirty = false
