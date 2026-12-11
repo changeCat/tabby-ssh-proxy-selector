@@ -4,6 +4,10 @@ declare module '@angular/core' {
     export function NgModule (_metadata: any): ClassDecorator
     export function Component (_metadata: any): ClassDecorator
     export function Directive (_metadata: any): ClassDecorator
+    export interface Type<T> { new (...args: any[]): T }
+    export class InjectionToken<T> { constructor (description: string) }
+    export function ViewChild (selector: string, options: any): PropertyDecorator
+    export class ViewContainerRef { createComponent<T> (type: Type<T>): { instance: T } }
     export class ElementRef<T> { nativeElement: T }
     export class NgZone {
         run<T> (callback: () => T): T

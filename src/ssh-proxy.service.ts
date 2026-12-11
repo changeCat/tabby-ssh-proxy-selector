@@ -18,7 +18,6 @@ export class SSHProxyService {
         @Inject(AppService) private app: AppService,
     ) {
         if (!this.supported) { return }
-        this.showRouteInProfileEditor()
         const prototype = SSHTabComponent.prototype
         const setup = prototype.setupOneSession
         const initialize = prototype.initializeSession
@@ -54,30 +53,9 @@ export class SSHProxyService {
         }
     }
 
-    private savedRoute (profile: any): Route {
+    savedRoute (profile: any): Route {
         const store = this.config.store
         return resolveRoute(readRouting(store.proxyManager), profile, store)
-    }
-
-    private showRouteInProfileEditor (): void {
-        const editor = this.profiles.providerForProfile?.({ type: 'ssh' })?.settingsComponent?.prototype
-        const nativeTitle = editor?.getConnectionDropdownTitle
-        if (typeof nativeTitle !== 'function') { return }
-        const service = this
-        editor.getConnectionDropdownTitle = function () {
-            const title = nativeTitle.call(this)
-            if (!this.profile?.id) { return title }
-            // The editable fields and save() belong to Tabby. Only annotate their title.
-            try {
-                const route = service.savedRoute(this.profile)
-                if (route.choice === 'native') { return title }
-                const preset = route.preset
-                const effective = preset ? preset.name + ' · ' + (preset.protocol === 'socks5' ? 'SOCKS5' : 'HTTP CONNECT') : '直连'
-                return effective + '（' + route.source + '，SSH 配置：' + title + '）'
-            } catch (error) {
-                return '线路配置错误：' + error.message + '（SSH 配置：' + title + '）'
-            }
-        }
     }
 
     async openOnce (profile: any, route: Route): Promise<void> {

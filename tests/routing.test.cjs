@@ -215,12 +215,8 @@ test('normal login, retries and concurrent temporary tabs stay isolated', async 
         tabs.push(tab)
         return tab
     } }
-    class Editor {
-        getConnectionDropdownTitle () { return this.connectionMode }
-    }
     const profiles = {
         newTabParametersForProfile: async p => ({ inputs: { profile: { ...p } } }),
-        providerForProfile: () => ({ settingsComponent: Editor }),
     }
     const routing = readRouting()
     routing.groups['group:servers'] = 'default'
@@ -244,20 +240,67 @@ test('normal login, retries and concurrent temporary tabs stay isolated', async 
     assert.match(service.recent.get('host').path, /^直连/)
     assert.deepEqual(profile.options, { host: 'example.test' })
 
-    // Save a new host after the group rule exists, then reopen its native editor and launch normally.
+    // A newly added host uses the group preset even with a native direct connection.
     const added = { ...profile, id: 'new-host' }
     store.profiles.push(added)
-    const editor = Object.assign(new Editor(), { profile: added, connectionMode: 'Direct' })
-    assert.match(editor.getConnectionDropdownTitle(), /默认代理 · SOCKS5（分组 · 服务器，SSH 配置：Direct）/)
     const addedTab = app.openNewTab(await profiles.newTabParametersForProfile(added))
     await addedTab.initializeSession()
     assert.deepEqual(addedTab.paths, ['127.0.0.1'])
     assert.equal(service.recent.get(added.id).source, '分组 · 服务器')
-    routing.presets[0].protocol = 'http-connect'
-    assert.match(editor.getConnectionDropdownTitle(), /默认代理 · HTTP CONNECT/)
-    routing.profiles[added.id] = 'direct'
-    assert.match(editor.getConnectionDropdownTitle(), /直连（单机规则/)
     routing.profiles[added.id] = 'native'
-    assert.equal(editor.getConnectionDropdownTitle(), 'Direct')
+    await addedTab.initializeSession()
+    assert.equal(addedTab.paths.at(-1), 'direct')
     assert.deepEqual(added.options, { host: 'example.test' })
+})
+
+test('the SSH editor keeps the native connection picker and saves native edits under a group rule', () => {
+    const load = Module._load
+    let registerSSHProfileEditor
+    try {
+        Module._load = function (id, ...args) {
+            if (id === '@angular/core') {
+                return { Component: () => target => target, Inject: () => () => {}, ViewChild: () => () => {}, InjectionToken: class {} }
+            }
+            if (id === 'tabby-core' || id === './ssh-proxy.service') { return {} }
+            return load.call(this, id, ...args)
+        }
+        registerSSHProfileEditor = require('../dist/ssh-profile-editor.component').registerSSHProfileEditor
+    } finally { Module._load = load }
+
+    class NativeEditor {
+        mode = 'SOCKS proxy'
+        getConnectionDropdownTitle () { return this.mode }
+        save () { if (this.mode === 'Direct') { this.profile.options.socksProxyHost = null } }
+    }
+    const provider = { settingsComponent: NativeEditor }
+    const routing = readRouting()
+    routing.groups['group:servers'] = 'default'
+    const runtime = { supported: true, savedRoute: p => resolveRoute(routing, p, { groups: [team] }) }
+    const nativeType = registerSSHProfileEditor({ providerForProfile: () => provider }, runtime)
+    assert.equal(nativeType, NativeEditor)
+    const native = new NativeEditor()
+    const open = profile => {
+        const wrapper = new provider.settingsComponent(nativeType, runtime)
+        wrapper.profile = profile
+        wrapper.fields = { createComponent (type) {
+            assert.equal(type, NativeEditor)
+            return { instance: native }
+        } }
+        wrapper.ngOnInit()
+        return wrapper
+    }
+    const edited = { ...profile, options: { ...profile.options, socksProxyHost: 'native.test' } }
+    const wrapper = open(edited)
+    assert.match(wrapper.routeLabel, /默认代理 · SOCKS5（分组 · 服务器）/)
+    assert.equal(native.getConnectionDropdownTitle(), 'SOCKS proxy')
+    native.mode = 'Direct'
+    wrapper.save()
+    assert.equal(native.getConnectionDropdownTitle(), 'Direct')
+    assert.equal(edited.options.socksProxyHost, null)
+    assert.equal(runtime.savedRoute(edited).choice, 'default')
+    routing.profiles[edited.id] = 'direct'
+    assert.match(open(edited).routeLabel, /直连（单机规则）/)
+    routing.profiles[edited.id] = 'native'
+    assert.equal(open(edited).routeLabel, '')
+    assert.equal(open({ ...edited, id: '' }).routeLabel, '')
 })
