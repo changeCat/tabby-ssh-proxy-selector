@@ -23,9 +23,12 @@ function downloadURL (version: string): string {
     return 'https://github.com/' + repository + '/releases/download/v' + version + '/' + name + '-' + version + '.zip'
 }
 
-async function download (url: string, limit: number, followRedirects: boolean): Promise<Buffer> {
+function tabbyNetwork () {
     const resources = (process as NodeJS.Process & { resourcesPath: string }).resourcesPath
-    const electron = createRequire(join(resources, 'app.asar', 'package.json'))('@electron/remote')
+    return createRequire(join(resources, 'app.asar', 'package.json'))('@electron/remote')
+}
+
+export async function download (url: string, limit: number, followRedirects: boolean, electron = tabbyNetwork()): Promise<Buffer> {
     const req = electron.net.request({
         url, session: electron.getCurrentWebContents().session, credentials: 'omit',
         redirect: followRedirects ? 'follow' : 'error', cache: 'no-store',
@@ -43,12 +46,13 @@ async function download (url: string, limit: number, followRedirects: boolean): 
                 if (response.statusCode !== 200) { stop('GitHub 返回 HTTP ' + response.statusCode); return }
                 const chunks: Buffer[] = []
                 let size = 0
+                // Adding a data listener starts the remote stream immediately.
+                response.on('end', () => resolve(Buffer.concat(chunks)))
                 response.on('data', chunk => {
                     size += chunk.length
                     if (size > limit) { stop('GitHub 响应超过大小限制。'); return }
                     chunks.push(Buffer.from(chunk))
                 })
-                response.on('end', () => resolve(Buffer.concat(chunks)))
             })
             req.end()
         })

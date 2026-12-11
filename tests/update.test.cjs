@@ -1,10 +1,25 @@
 const { test } = require('node:test')
 const assert = require('node:assert/strict')
-const { checkUpdate } = require('../dist/plugin-update')
+const { checkUpdate, download } = require('../dist/plugin-update')
+const { EventEmitter } = require('node:events')
 
 const name = 'tabby-ssh-proxy-selector-0.0.10.zip'
 const url = 'https://github.com/changeCat/tabby-ssh-proxy-selector/releases/download/v0.0.10/' + name
 const asset = { name, browser_download_url: url, state: 'uploaded', size: 42, digest: 'sha256:' + 'a'.repeat(64) }
+
+test('a short Electron response can finish as soon as its data listener is attached', { timeout: 2000 }, async () => {
+    const request = new EventEmitter()
+    const response = new EventEmitter()
+    response.statusCode = 200
+    response.on = function (event, listener) {
+        EventEmitter.prototype.on.call(this, event, listener)
+        if (event === 'data') { this.emit('data', Buffer.from('ok')); this.emit('end') }
+        return this
+    }
+    request.end = () => request.emit('response', response)
+    const electron = { net: { request: () => request }, getCurrentWebContents: () => ({ session: {} }) }
+    assert.equal((await download(url, 16, false, electron)).toString(), 'ok')
+})
 function check (current, overrides = {}) {
     return checkUpdate(current, async (url, limit, redirects) => {
         assert.equal(url, 'https://api.github.com/repos/changeCat/tabby-ssh-proxy-selector/releases/latest')
