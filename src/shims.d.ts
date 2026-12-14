@@ -23,6 +23,10 @@ declare module '@angular/forms' {
     export class FormsModule {}
 }
 
+declare module '@ng-bootstrap/ng-bootstrap' {
+    export class NgbDropdownModule {}
+}
+
 declare module 'tabby-core' {
     export const BOOTSTRAP_DATA: any
     export class ProfilesService {

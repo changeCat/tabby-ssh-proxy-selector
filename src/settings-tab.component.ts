@@ -78,7 +78,15 @@ export class ProxyManagerSettingsComponent {
     }
 
     groupId (_index: number, group: { key: string }): string { return group.key }
-    presetId (_index: number, preset: Preset): string { return preset.id }
+    presetId (_index: number, preset: { id: string }): string { return preset.id }
+
+    get routeChoices (): { id: string, name: string }[] {
+        return [{ id: 'direct', name: '不使用代理' }, { id: 'native', name: '按 SSH 配置连接' }, ...this.draft.presets]
+    }
+
+    choiceName (id: string, choices: { id: string, name: string }[]): string {
+        return choices.find(choice => choice.id === id)?.name ?? '预设缺失'
+    }
 
     private refreshGroups (): void {
         const store = this.config.store

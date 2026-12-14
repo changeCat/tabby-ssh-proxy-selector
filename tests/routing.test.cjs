@@ -230,6 +230,31 @@ test('saving a top-level rule reaches nested SSH profiles and tracks newly added
     assert.equal(resolveRoute(store.proxyManager.routing, store.profiles.at(-1), store).source, '分组 · OCI')
 })
 
+test('reapplying an already selected parent preset clears saved exceptions and persists the same preset for every child', async () => {
+    const routing = readRouting()
+    routing.groups['group:oci'] = 'default'
+    routing.groups['group:lon'] = 'native'
+    routing.profiles.manual = 'direct'
+    const store = { proxyManager: { routing }, groups: [{ id: 'oci', name: 'OCI' }, { id: 'lon', name: 'LON', parentGroupId: 'oci' }],
+        profiles: ['following', 'manual'].map(id => ({ ...profile, id, group: 'lon' })) }
+    const config = { store, changed$: { subscribe: () => ({ unsubscribe () {} }) }, save: async () => {} }
+    const Settings = loadSettings()
+    const settings = new Settings(config, {}, {})
+    const selected = settings.groupRouteChoice('group:oci')
+    assert.equal(selected, 'default')
+    assert.equal(settings.connectionChoice('following', 'group:lon'), 'native')
+    settings.setGroupRule('group:oci', selected)
+    assert.equal(settings.groupRouteChoice('group:lon'), selected)
+    assert.equal(settings.draft.profiles.manual, undefined)
+    await settings.save()
+    assert.equal(settings.hasError, false)
+    const reopened = new Settings(config, {}, {})
+    for (const host of store.profiles) {
+        assert.equal(reopened.connectionChoice(host.id, 'group:lon'), selected)
+        assert.equal(host.options.socksProxyHost, '127.0.0.1')
+    }
+})
+
 test('sync reordering profiles preserves native group, subgroup and connection display order', () => {
     const groups = [{ id: 'root', name: 'Team' }, { id: 'z', name: 'Zulu', parentGroupId: 'root' },
         { id: 'a', name: 'Alpha', parentGroupId: 'root' }]

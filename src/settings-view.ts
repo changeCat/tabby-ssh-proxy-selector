@@ -1,9 +1,7 @@
 const { version } = require('../package.json')
 
 const routeOptions = `
-    <option value="direct">不使用代理</option>
-    <option value="native">按 SSH 配置连接</option>
-    <option *ngFor="let preset of draft.presets; trackBy: presetId" [value]="preset.id">{{ preset.name }}</option>`
+    <option *ngFor="let item of choices; trackBy: presetId" [value]="item.id">{{ item.name }}</option>`
 
 export const template: string = `
 <main class="manager">
@@ -63,7 +61,7 @@ export const template: string = `
     <section class="panel rules">
       <div class="section-title"><h3 id="route-list-title">连接线路</h3><span class="muted">{{ count }} 个 SSH 配置</span></div>
       <p *ngIf="count" class="route-help muted">更改分组代理后，所有子分组和组内主机都会改为跟随，包括手动设为直连的主机。点击「保存更改」生效。「按 SSH 配置连接」使用主机保存的方式，包括自定义代理、跳板和代理命令。</p>
-      <div *ngIf="count" proxyRouteScroll class="route-list" role="region" aria-labelledby="route-list-title" tabindex="0">
+      <div *ngIf="count && routeChoices as choices" proxyRouteScroll class="route-list" role="region" aria-labelledby="route-list-title" tabindex="0">
         <ng-container *ngTemplateOutlet="groupList; context: { $implicit: groups }"></ng-container>
         <ng-template #groupList let-items>
         <div *ngFor="let group of items; trackBy: groupId" class="group">
@@ -74,13 +72,18 @@ export const template: string = `
               <i class="fas" [class.fa-folder]="group.collapsed" [class.fa-folder-open]="!group.collapsed" aria-hidden="true"></i>
               <strong>{{ group.name }}</strong>
             </button>
-            <label>分组代理
-              <select class="form-control" [attr.aria-label]="group.name + ' 的分组代理'"
-                [ngModel]="groupRouteChoice(group.key)"
-                (ngModelChange)="setGroupRule(group.key, $event)">
-                ${routeOptions}
-              </select>
-            </label>
+            <div *ngIf="groupRouteChoice(group.key) as current" ngbDropdown #groupMenu="ngbDropdown" container="body" class="group-route">
+              <span>分组代理</span>
+              <button ngbDropdownToggle type="button" class="form-control group-route-toggle"
+                [attr.aria-label]="group.name + ' 的分组代理：' + choiceName(current, choices)" aria-haspopup="menu">
+                <span>{{ choiceName(current, choices) }}</span>
+              </button>
+              <div ngbDropdownMenu role="menu" [attr.aria-label]="group.name + ' 的分组代理'">
+                <button ngbDropdownItem type="button" role="menuitemradio" *ngFor="let item of choices; trackBy: presetId"
+                  [attr.aria-checked]="item.id === current" [class.active]="item.id === current"
+                  (click)="setGroupRule(group.key, item.id); groupMenu.close()">{{ item.name }}</button>
+              </div>
+            </div>
           </div>
           <div class="group-children" [id]="group.panelId" [hidden]="group.collapsed">
             <div class="profile" *ngFor="let p of group.profiles" [class.expanded]="active === p">
@@ -202,10 +205,12 @@ label { display:block; margin:0; font-size:.88em; } label .form-control { margin
 .group-children .profile-row { position:relative; }
 .profile-row::before { content:''; position:absolute; inset-inline-start:-11px; top:50%; width:10px; border-top:1px solid var(--line); }
 .group-toggle>strong,.profile-name>strong,.profile-name>small { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.group-head label,.tools label { display:flex; align-items:center; gap:8px; }
-.group-head label { flex:0 1 auto; min-width:0; white-space:nowrap; }
-.group-head select,.tools select { width:auto; max-width:200px; margin:0; }
-.group-head select,.row-controls select { width:clamp(120px,18vw,180px); height:26px; min-height:26px; margin:0; padding:1px 6px; line-height:1.2; font-size:.85rem; }
+.group-route,.tools label { display:flex; align-items:center; gap:8px; }
+.group-route { flex:0 1 auto; min-width:0; white-space:nowrap; font-size:.88em; }
+.tools select { width:auto; max-width:200px; margin:0; }
+.group-route-toggle,.row-controls select { width:clamp(120px,18vw,180px); height:26px; min-height:26px; margin:0; padding:1px 6px; line-height:1.2; font-size:.85rem; }
+.group-route-toggle { display:flex; align-items:center; justify-content:space-between; gap:4px; }
+.group-route-toggle span { overflow:hidden; text-overflow:ellipsis; }
 .profile-route { position:relative; display:inline-flex; }
 .profile-route select.form-control { appearance:none; background-image:none; padding-inline-end:24px; text-overflow:ellipsis; }
 .profile-route select:enabled { cursor:pointer; border-color:#84bbd5; background-color:rgba(42,76,97,.85); }

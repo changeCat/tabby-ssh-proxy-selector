@@ -1,6 +1,7 @@
 import { Inject, NgModule } from '@angular/core'
 import { CommonModule } from '@angular/common'
 import { FormsModule } from '@angular/forms'
+import { NgbDropdownModule } from '@ng-bootstrap/ng-bootstrap'
 import { ConfigProvider, ProfilesService } from 'tabby-core'
 import { SettingsTabProvider } from 'tabby-settings'
 import { SSHProxySelectorConfigProvider } from './config'
@@ -15,6 +16,7 @@ import { PluginUpdateService } from './plugin-update.service'
     imports: [
         CommonModule,
         FormsModule,
+        NgbDropdownModule,
     ],
     declarations: [
         ProxyManagerSettingsComponent,
