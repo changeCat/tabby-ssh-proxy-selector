@@ -15,6 +15,7 @@ import { PluginUpdateService } from './plugin-update.service'
 interface ProfileGroupNode {
     key: string
     parentKey?: string
+    followState?: 'all' | 'some' | 'none'
     name: string
     children: ProfileGroupNode[]
     profiles: any[]
@@ -32,6 +33,7 @@ export class ProxyManagerSettingsComponent {
     groups: ProfileGroupNode[] = []
     private groupNodes = new Map<string, ProfileGroupNode>()
     private definitions: GroupDefinitions
+    private childKeys = new Map<string, string[]>()
     count = 0
     dirty = false
     saving = false
@@ -94,6 +96,14 @@ export class ProxyManagerSettingsComponent {
         this.count = ssh.length
         const definitions = groupDefinitions(store)
         this.definitions = definitions
+        this.childKeys.clear()
+        for (const [key, group] of definitions) {
+            if (!group.parentGroupId) { continue }
+            const parent = 'group:' + group.parentGroupId
+            const children = this.childKeys.get(parent) ?? []
+            children.push(key)
+            this.childKeys.set(parent, children)
+        }
         const nodes = new Map<string, ProfileGroupNode>()
         const roots: ProfileGroupNode[] = []
         for (const profile of ssh) {
@@ -132,6 +142,7 @@ export class ProxyManagerSettingsComponent {
         }
         this.groupNodes = nodes
         this.groups = roots
+        this.updateRootFollowStates()
         if (this.active) {
             this.active = ssh.find(p => p.id === this.active.id)
             this.fullProfile = this.active ? this.profiles.getConfigProxyForProfile(this.active) : null
@@ -155,6 +166,7 @@ export class ProxyManagerSettingsComponent {
     changed (): void {
         this.dirty = true
         this.message = ''
+        this.updateRootFollowStates()
         this.refreshPreview()
     }
 
@@ -164,22 +176,41 @@ export class ProxyManagerSettingsComponent {
         this.changed()
     }
 
-    setGroupRule (key: string, choice: string): void {
-        const subtree = new Set([key])
-        for (const group of this.definitions.keys()) {
-            for (const ancestor of groupAncestry(group, this.definitions)) {
-                if (ancestor === key) {
-                    subtree.add(group)
-                    break
-                }
+    // Include empty subgroups so their next new host resolves the same saved rule.
+    private * branchRules (root: ProfileGroupNode) {
+        const pending = [root.key]
+        const seen = new Set<string>()
+        while (pending.length) {
+            const key = pending.pop()!
+            if (seen.has(key)) { continue }
+            seen.add(key)
+            if (key !== root.key || root.parentKey) {
+                yield { rules: this.draft.groups, id: key, group: key }
             }
+            for (const profile of this.groupNodes.get(key)?.profiles ?? []) {
+                yield { rules: this.draft.profiles, id: profile.id, group: key }
+            }
+            for (const child of this.childKeys.get(key) ?? []) { pending.push(child) }
         }
-        for (const group of subtree) { delete this.draft.groups[group] }
-        for (const profile of this.config.store.profiles || []) {
-            if (profile.type === 'ssh' && subtree.has(groupKey(profile))) { delete this.draft.profiles[profile.id] }
+    }
+
+    private updateRootFollowStates (): void {
+        for (const root of this.groups) {
+            let following = false
+            let independent = false
+            for (const { rules, id } of this.branchRules(root)) {
+                if (rules[id]) { independent = true } else { following = true }
+                if (following && independent) { break }
+            }
+            root.followState = independent ? (following ? 'some' : 'none') : 'all'
         }
-        const parent = this.groupNodes.get(key)?.parentKey
-        if (!parent || choice !== this.groupRouteChoice(parent)) { this.draft.groups[key] = choice }
+    }
+
+    setGroupFollow (group: ProfileGroupNode, follow: boolean): void {
+        for (const { rules, id, group: key } of this.branchRules(group)) {
+            if (follow) { delete rules[id] }
+            else { rules[id] ||= this.groupRouteChoice(key) }
+        }
         this.changed()
     }
 

@@ -60,7 +60,7 @@ export const template: string = `
 
     <section class="panel rules">
       <div class="section-title"><h3 id="route-list-title">连接线路</h3><span class="muted">{{ count }} 个 SSH 配置</span></div>
-      <p *ngIf="count" class="route-help muted">更改分组代理后，所有子分组和组内主机都会改为跟随，包括手动设为直连的主机。点击「保存更改」生效。「按 SSH 配置连接」使用主机保存的方式，包括自定义代理、跳板和代理命令。</p>
+      <p *ngIf="count" class="route-help muted">勾选「跟随分组」使用上级线路。切换分组勾选框会同时勾选或取消其下所有子分组和主机。取消时保留各自当前线路。点击「保存更改」生效。</p>
       <div *ngIf="count && routeChoices as choices" proxyRouteScroll class="route-list" role="region" aria-labelledby="route-list-title" tabindex="0">
         <ng-container *ngTemplateOutlet="groupList; context: { $implicit: groups }"></ng-container>
         <ng-template #groupList let-items>
@@ -72,16 +72,21 @@ export const template: string = `
               <i class="fas" [class.fa-folder]="group.collapsed" [class.fa-folder-open]="!group.collapsed" aria-hidden="true"></i>
               <strong>{{ group.name }}</strong>
             </button>
+            <label class="follow group-follow"><input type="checkbox" #groupFollow
+              [checked]="group.parentKey ? !draft.groups[group.key] : group.followState === 'all'"
+              [indeterminate]="!group.parentKey && group.followState === 'some'"
+              [attr.aria-label]="group.name + (group.parentKey ? ' 跟随分组' : ' 下级跟随')"
+              (change)="setGroupFollow(group, groupFollow.checked)">{{ group.parentKey ? '跟随分组' : '下级跟随' }}</label>
             <div *ngIf="groupRouteChoice(group.key) as current" ngbDropdown #groupMenu="ngbDropdown" container="body" class="group-route">
               <span>分组代理</span>
-              <button ngbDropdownToggle type="button" class="form-control group-route-toggle"
+              <button ngbDropdownToggle type="button" class="form-control group-route-toggle" [disabled]="group.parentKey && !draft.groups[group.key]"
                 [attr.aria-label]="group.name + ' 的分组代理：' + choiceName(current, choices)" aria-haspopup="menu">
                 <span>{{ choiceName(current, choices) }}</span>
               </button>
               <div ngbDropdownMenu role="menu" [attr.aria-label]="group.name + ' 的分组代理'">
                 <button ngbDropdownItem type="button" role="menuitemradio" *ngFor="let item of choices; trackBy: presetId"
                   [attr.aria-checked]="item.id === current" [class.active]="item.id === current"
-                  (click)="setGroupRule(group.key, item.id); groupMenu.close()">{{ item.name }}</button>
+                  (click)="setRule(draft.groups, group.key, item.id); groupMenu.close()">{{ item.name }}</button>
               </div>
             </div>
           </div>
@@ -248,6 +253,7 @@ label { display:block; margin:0; font-size:.88em; } label .form-control { margin
 @media (max-width:520px) { .panel { padding:12px; } .detail { padding-left:10px; } }
 .rules { container-type:inline-size; }
 @container (max-width:340px) { .profile-row { flex-wrap:wrap; } .profile-name { flex-basis:100%; } .row-controls { margin-inline-start:auto; } }
+@container (max-width:440px) { .group-head { flex-wrap:wrap; } .group-toggle { flex-basis:100%; } .group-follow { margin-inline-start:auto; } }
 @container (max-width:265px) {
   .tools { grid-template-columns:auto auto; }
   .tools label { grid-column:1 / -1; }

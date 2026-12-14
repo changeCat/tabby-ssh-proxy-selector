@@ -197,7 +197,10 @@ test('saving a top-level rule reaches nested SSH profiles and tracks newly added
     settings.draft.profiles.exception = 'direct'
     settings.draft.profiles.middle = 'native'
     settings.draft.profiles.outside = 'native'
-    settings.setGroupRule(root.key, 'default')
+    settings.setRule(settings.draft.groups, root.key, 'default')
+    assert.equal(settings.connectionChoice('exception', 'group:prod'), 'direct')
+    assert.equal(settings.groupRouteChoice('group:lon'), 'native')
+    settings.setGroupFollow(root, true)
     assert.equal(settings.previewSource, '分组 · OCI')
     assert.equal(settings.groupRouteChoice('group:lon'), 'default')
     assert.equal(settings.groupRouteChoice('group:prod'), 'default')
@@ -213,11 +216,15 @@ test('saving a top-level rule reaches nested SSH profiles and tracks newly added
         assert.equal(p.options.socksProxyHost, '127.0.0.1')
     }
 
-    settings.setGroupRule('group:lon', 'direct')
+    const lon = root.children[0]
+    settings.setGroupFollow(lon, false)
+    settings.setRule(settings.draft.groups, lon.key, 'direct')
+    assert.equal(settings.connectionChoice('host', 'group:prod'), 'default')
+    settings.setGroupFollow(lon.children[0], true)
     assert.equal(settings.previewSource, '分组 · LON')
     assert.equal(settings.connectionChoice('host', 'group:prod'), 'direct')
     assert.equal(settings.groupRouteChoice('group:prod'), 'direct')
-    settings.setGroupRule('group:lon', 'default')
+    settings.setGroupFollow(lon, true)
     assert.equal(settings.draft.groups['group:lon'], undefined)
     assert.equal(settings.groupRouteChoice('group:prod'), 'default')
     assert.equal(settings.previewSource, '分组 · OCI')
@@ -230,7 +237,7 @@ test('saving a top-level rule reaches nested SSH profiles and tracks newly added
     assert.equal(resolveRoute(store.proxyManager.routing, store.profiles.at(-1), store).source, '分组 · OCI')
 })
 
-test('reapplying an already selected parent preset clears saved exceptions and persists the same preset for every child', async () => {
+test('group follow toggles cascade, preserve per-host routes on opt-out, and survive reopening', async () => {
     const routing = readRouting()
     routing.groups['group:oci'] = 'default'
     routing.groups['group:lon'] = 'native'
@@ -240,17 +247,27 @@ test('reapplying an already selected parent preset clears saved exceptions and p
     const config = { store, changed$: { subscribe: () => ({ unsubscribe () {} }) }, save: async () => {} }
     const Settings = loadSettings()
     const settings = new Settings(config, {}, {})
-    const selected = settings.groupRouteChoice('group:oci')
-    assert.equal(selected, 'default')
+    const [root] = settings.groups
+    assert.equal(root.followState, 'some')
     assert.equal(settings.connectionChoice('following', 'group:lon'), 'native')
-    settings.setGroupRule('group:oci', selected)
-    assert.equal(settings.groupRouteChoice('group:lon'), selected)
-    assert.equal(settings.draft.profiles.manual, undefined)
+    settings.setGroupFollow(root, false)
+    assert.equal(root.followState, 'none')
+    assert.equal(settings.draft.groups['group:oci'], 'default')
+    assert.deepEqual({ ...settings.draft.profiles }, { following: 'native', manual: 'direct' })
+    settings.setRule(settings.draft.groups, root.key, 'direct')
+    assert.equal(settings.groupRouteChoice('group:lon'), 'native')
     await settings.save()
     assert.equal(settings.hasError, false)
     const reopened = new Settings(config, {}, {})
+    assert.equal(reopened.groups[0].followState, 'none')
+    reopened.setGroupFollow(reopened.groups[0], true)
+    assert.equal(reopened.groups[0].followState, 'all')
+    assert.deepEqual({ ...reopened.draft.groups }, { 'group:oci': 'direct' })
+    assert.deepEqual({ ...reopened.draft.profiles }, {})
+    reopened.setRule(reopened.draft.groups, 'group:oci', 'default')
+    await reopened.save()
     for (const host of store.profiles) {
-        assert.equal(reopened.connectionChoice(host.id, 'group:lon'), selected)
+        assert.equal(reopened.connectionChoice(host.id, 'group:lon'), 'default')
         assert.equal(host.options.socksProxyHost, '127.0.0.1')
     }
 })
