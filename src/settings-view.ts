@@ -76,9 +76,8 @@ export const template: string = `
             </button>
             <label>分组代理
               <select class="form-control" [attr.aria-label]="group.name + ' 的分组代理'"
-                [ngModel]="draft.groups[group.key] || (group.parentKey ? '' : 'native')"
+                [ngModel]="groupRouteChoice(group.key)"
                 (ngModelChange)="setGroupRule(group.key, $event)">
-                <option *ngIf="group.parentKey" value="">跟随上级 · {{ parentRouteLabel(group.parentKey) }}</option>
                 ${routeOptions}
               </select>
             </label>

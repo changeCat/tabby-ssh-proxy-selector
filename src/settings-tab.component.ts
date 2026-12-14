@@ -132,14 +132,11 @@ export class ProxyManagerSettingsComponent {
     }
 
     connectionChoice (profileId: string, group: string): string {
-        return this.draft.profiles[profileId] || groupChoice(this.draft, group, this.definitions)
+        return this.draft.profiles[profileId] || this.groupRouteChoice(group)
     }
 
-    parentRouteLabel (parent: string): string {
-        const choice = groupChoice(this.draft, parent, this.definitions)
-        if (choice === 'direct') { return '不使用代理' }
-        if (choice === 'native') { return '按 SSH 配置连接' }
-        return this.draft.presets.find(p => p.id === choice)?.name || '预设缺失'
+    groupRouteChoice (group: string): string {
+        return groupChoice(this.draft, group, this.definitions)
     }
 
     useTemporary (choice: string): void {
@@ -173,7 +170,9 @@ export class ProxyManagerSettingsComponent {
         for (const profile of this.config.store.profiles || []) {
             if (profile.type === 'ssh' && subtree.has(groupKey(profile))) { delete this.draft.profiles[profile.id] }
         }
-        this.setRule(this.draft.groups, key, choice)
+        const parent = this.groupNodes.get(key)?.parentKey
+        if (!parent || choice !== this.groupRouteChoice(parent)) { this.draft.groups[key] = choice }
+        this.changed()
     }
 
     addPreset (): void {
