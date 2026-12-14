@@ -15,7 +15,6 @@ import { PluginUpdateService } from './plugin-update.service'
 interface ProfileGroupNode {
     key: string
     parentKey?: string
-    followState?: 'all' | 'some' | 'none'
     name: string
     children: ProfileGroupNode[]
     profiles: any[]
@@ -142,7 +141,6 @@ export class ProxyManagerSettingsComponent {
         }
         this.groupNodes = nodes
         this.groups = roots
-        this.updateRootFollowStates()
         if (this.active) {
             this.active = ssh.find(p => p.id === this.active.id)
             this.fullProfile = this.active ? this.profiles.getConfigProxyForProfile(this.active) : null
@@ -166,7 +164,6 @@ export class ProxyManagerSettingsComponent {
     changed (): void {
         this.dirty = true
         this.message = ''
-        this.updateRootFollowStates()
         this.refreshPreview()
     }
 
@@ -184,25 +181,11 @@ export class ProxyManagerSettingsComponent {
             const key = pending.pop()!
             if (seen.has(key)) { continue }
             seen.add(key)
-            if (key !== root.key || root.parentKey) {
-                yield { rules: this.draft.groups, id: key, group: key }
-            }
+            yield { rules: this.draft.groups, id: key, group: key }
             for (const profile of this.groupNodes.get(key)?.profiles ?? []) {
                 yield { rules: this.draft.profiles, id: profile.id, group: key }
             }
             for (const child of this.childKeys.get(key) ?? []) { pending.push(child) }
-        }
-    }
-
-    private updateRootFollowStates (): void {
-        for (const root of this.groups) {
-            let following = false
-            let independent = false
-            for (const { rules, id } of this.branchRules(root)) {
-                if (rules[id]) { independent = true } else { following = true }
-                if (following && independent) { break }
-            }
-            root.followState = independent ? (following ? 'some' : 'none') : 'all'
         }
     }
 

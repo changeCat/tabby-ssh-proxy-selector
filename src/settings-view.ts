@@ -72,13 +72,11 @@ export const template: string = `
               <i class="fas" [class.fa-folder]="group.collapsed" [class.fa-folder-open]="!group.collapsed" aria-hidden="true"></i>
               <strong>{{ group.name }}</strong>
             </button>
-            <label class="follow group-follow"><input type="checkbox" #groupFollow
-              [checked]="group.parentKey ? !draft.groups[group.key] : group.followState === 'all'"
-              [indeterminate]="!group.parentKey && group.followState === 'some'"
-              [attr.aria-label]="group.name + (group.parentKey ? ' 跟随分组' : ' 下级跟随')"
-              (change)="setGroupFollow(group, groupFollow.checked)">{{ group.parentKey ? '跟随分组' : '下级跟随' }}</label>
             <div *ngIf="groupRouteChoice(group.key) as current" ngbDropdown #groupMenu="ngbDropdown" container="body" class="group-route">
-              <span>分组代理</span>
+              <label *ngIf="group.parentKey; else rootRouteLabel" class="follow"><input type="checkbox" #groupFollow
+                [checked]="!draft.groups[group.key]" [attr.aria-label]="group.name + ' 跟随分组'"
+                (change)="setGroupFollow(group, groupFollow.checked)">跟随分组</label>
+              <ng-template #rootRouteLabel><span>分组代理</span></ng-template>
               <button ngbDropdownToggle type="button" class="form-control group-route-toggle" [disabled]="group.parentKey && !draft.groups[group.key]"
                 [attr.aria-label]="group.name + ' 的分组代理：' + choiceName(current, choices)" aria-haspopup="menu">
                 <span>{{ choiceName(current, choices) }}</span>
@@ -212,6 +210,7 @@ label { display:block; margin:0; font-size:.88em; } label .form-control { margin
 .group-toggle>strong,.profile-name>strong,.profile-name>small { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .group-route,.tools label { display:flex; align-items:center; gap:8px; }
 .group-route { flex:0 1 auto; min-width:0; white-space:nowrap; font-size:.88em; }
+.group-route .follow { font-size:inherit; }
 .tools select { width:auto; max-width:200px; margin:0; }
 .group-route-toggle,.row-controls select { width:clamp(120px,18vw,180px); height:26px; min-height:26px; margin:0; padding:1px 6px; line-height:1.2; font-size:.85rem; }
 .group-route-toggle { display:flex; align-items:center; justify-content:space-between; gap:4px; }
@@ -253,7 +252,7 @@ label { display:block; margin:0; font-size:.88em; } label .form-control { margin
 @media (max-width:520px) { .panel { padding:12px; } .detail { padding-left:10px; } }
 .rules { container-type:inline-size; }
 @container (max-width:340px) { .profile-row { flex-wrap:wrap; } .profile-name { flex-basis:100%; } .row-controls { margin-inline-start:auto; } }
-@container (max-width:440px) { .group-head { flex-wrap:wrap; } .group-toggle { flex-basis:100%; } .group-follow { margin-inline-start:auto; } }
+@container (max-width:440px) { .group-head { flex-wrap:wrap; } .group-toggle { flex-basis:100%; } .group-route { margin-inline-start:auto; } }
 @container (max-width:265px) {
   .tools { grid-template-columns:auto auto; }
   .tools label { grid-column:1 / -1; }

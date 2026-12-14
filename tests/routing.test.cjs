@@ -200,7 +200,7 @@ test('saving a top-level rule reaches nested SSH profiles and tracks newly added
     settings.setRule(settings.draft.groups, root.key, 'default')
     assert.equal(settings.connectionChoice('exception', 'group:prod'), 'direct')
     assert.equal(settings.groupRouteChoice('group:lon'), 'native')
-    settings.setGroupFollow(root, true)
+    settings.setGroupFollow(root.children[0], true)
     assert.equal(settings.previewSource, '分组 · OCI')
     assert.equal(settings.groupRouteChoice('group:lon'), 'default')
     assert.equal(settings.groupRouteChoice('group:prod'), 'default')
@@ -240,7 +240,6 @@ test('saving a top-level rule reaches nested SSH profiles and tracks newly added
 test('group follow toggles cascade, preserve per-host routes on opt-out, and survive reopening', async () => {
     const routing = readRouting()
     routing.groups['group:oci'] = 'default'
-    routing.groups['group:lon'] = 'native'
     routing.profiles.manual = 'direct'
     const store = { proxyManager: { routing }, groups: [{ id: 'oci', name: 'OCI' }, { id: 'lon', name: 'LON', parentGroupId: 'oci' }],
         profiles: ['following', 'manual'].map(id => ({ ...profile, id, group: 'lon' })) }
@@ -248,20 +247,17 @@ test('group follow toggles cascade, preserve per-host routes on opt-out, and sur
     const Settings = loadSettings()
     const settings = new Settings(config, {}, {})
     const [root] = settings.groups
-    assert.equal(root.followState, 'some')
-    assert.equal(settings.connectionChoice('following', 'group:lon'), 'native')
-    settings.setGroupFollow(root, false)
-    assert.equal(root.followState, 'none')
+    assert.equal(settings.connectionChoice('following', 'group:lon'), 'default')
+    settings.setGroupFollow(root.children[0], false)
     assert.equal(settings.draft.groups['group:oci'], 'default')
-    assert.deepEqual({ ...settings.draft.profiles }, { following: 'native', manual: 'direct' })
+    assert.deepEqual({ ...settings.draft.profiles }, { following: 'default', manual: 'direct' })
     settings.setRule(settings.draft.groups, root.key, 'direct')
-    assert.equal(settings.groupRouteChoice('group:lon'), 'native')
+    assert.equal(settings.groupRouteChoice('group:lon'), 'default')
     await settings.save()
     assert.equal(settings.hasError, false)
     const reopened = new Settings(config, {}, {})
-    assert.equal(reopened.groups[0].followState, 'none')
-    reopened.setGroupFollow(reopened.groups[0], true)
-    assert.equal(reopened.groups[0].followState, 'all')
+    assert.equal(reopened.draft.groups['group:lon'], 'default')
+    reopened.setGroupFollow(reopened.groups[0].children[0], true)
     assert.deepEqual({ ...reopened.draft.groups }, { 'group:oci': 'direct' })
     assert.deepEqual({ ...reopened.draft.profiles }, {})
     reopened.setRule(reopened.draft.groups, 'group:oci', 'default')
